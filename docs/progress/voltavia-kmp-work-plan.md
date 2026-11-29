@@ -6,16 +6,16 @@
 
 - [x] İlk 10 KMP arayüz/ürün işi teslim edildi; [iş dökümü](05-batch-10-core-features.md).
 
-- [x] Mevcut Voltavia ürün belgeleri ve Flutter/Android host yapısı okundu.
+- [x] İlk KMP planı sırasında eski Flutter ve Android host yapısı tarihsel bağlam için incelendi; 24 Kasım 2026'da Flutter mobil istemci ve shell'leri kaldırıldı, KMP tek mobil istemci yapıldı.
 - [x] Benzer ürünlerin kamuya açık özellikleri karşılaştırıldı.
-- [x] REA ile yerel Voltavia APK envanteri çıkarıldı; Flutter runtime ailesi doğrulandı.
+- [x] REA ile önceki Voltavia APK envanteri çıkarıldı; bu historical Flutter artifact incelemesidir, güncel APK ayrıca KMP olarak incelenmiştir.
 - [x] Rakip APK erişim sınırı ve REA kapsamı belgelendi.
 - [x] KMP başlangıç uygulaması ve tema değiştirilebilir Material 3 UI iskeleti oluşturuldu.
 - [x] KMP Gradle wrapper eklendi.
 - [x] DataStore Preferences ile tema, vurgu, favori ve araç ayarları Android/iOS KMP katmanında saklanacak biçimde bağlandı.
 - [x] Araç tüketim/rezerv hesabı ve kullanıcı mesafesiyle enerji tahmini eklendi.
 - [x] İstasyon alanı için kaynak, güncelleme zamanı ve güven seviyesi modeli eklendi.
-- [ ] Android build ve cihaz üzerinde görünüm/akış doğrulaması. **Bloke:** `services.gradle.org` DNS erişimi yok; bağlı ADB cihazı da bulunmadı.
+- [x] Android debug build ve Wasm dağıtım build'i alındı. Cihaz üzerinde güncel KMP görünüm/akış doğrulaması bekliyor; kullanıcı PC/AVD ekranını açmama tercihi korunuyor.
 - [ ] EVMap ve diğer rakip APK'larını REA ile analiz et. **Bloke:** F-Droid'in 137 MiB EVMap APK indirme bağlantısı browser ortamında `ERR_BLOCKED_BY_CLIENT`; binary çalışma alanına ulaşmadı.
 - [ ] iOS host build'i macOS/Xcode ortamında doğrulama.
 - [ ] Harita sağlayıcısı, şarj verisi kaynağı, fiyat lisansı ve operatör API anlaşmaları kararı.
@@ -78,7 +78,7 @@ Detaylı iş akışları:
 
 ## Sınırlar ve varsayımlar
 
-- Mevcut Flutter kodu taşınmıyor; KMP prototipi `kmp/` altında izole.
+- KMP artık tek mobil istemcidir; eski Flutter uygulama kaynakları taşınmadan kaldırılmıştır.
 - Şu anki veriler UI prototipi için mock olabilir; hiçbir mock alan gerçek canlı veri olarak etiketlenmez.
 - Rakip APK'lar mevcut değil; yalnızca public store/product descriptions incelendi.
 - Açık kaynak repo incelemesi README/repository görünümüne dayalıdır. Çalışma kopyası indirme ve REA analizi henüz yapılmadı.

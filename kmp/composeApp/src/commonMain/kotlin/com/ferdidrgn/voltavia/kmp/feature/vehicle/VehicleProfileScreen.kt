@@ -1,15 +1,21 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package com.ferdidrgn.voltavia.kmp.feature.vehicle
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.weight
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -18,39 +24,31 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-
-/** Values used by the UI prototype; persist in the vehicle feature repository later. */
-data class VehicleProfile(
-    val name: String,
-    val batteryCapacityKwh: Int,
-    val connector: String,
-    val currentBatteryPercent: Int,
-    val consumptionWhPerKm: Int = 180,
-    val reservePercent: Int = 15,
-    val catalogId: String = "custom",
-)
-
-/** Conservative planning range; it is a user-configured estimate, never a live vehicle reading. */
-fun estimateUsableRangeKm(profile: VehicleProfile): Int {
-    if (profile.batteryCapacityKwh <= 0 || profile.consumptionWhPerKm <= 0) return 0
-    val usablePercent = (profile.currentBatteryPercent - profile.reservePercent).coerceAtLeast(0)
-    val usableEnergyKwh = profile.batteryCapacityKwh * usablePercent / 100.0
-    return (usableEnergyKwh * 1000.0 / profile.consumptionWhPerKm).toInt()
-}
+import com.ferdidrgn.voltavia.kmp.core.domain.vehicle.estimateUsableRangeKm
+import com.ferdidrgn.voltavia.kmp.core.model.VehicleProfile
+import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaIcon
+import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaIconKind
+import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaTextField
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 @Composable
 fun VehicleProfileScreen(
@@ -61,30 +59,44 @@ fun VehicleProfileScreen(
         currentBatteryPercent = 64,
         catalogId = "togg-t10x-long",
     ),
-    onSave: (VehicleProfile) -> Unit = {},
+    onSave: suspend (VehicleProfile) -> Unit,
+    onBack: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var name by remember(initialProfile) { mutableStateOf(initialProfile.name) }
-    var capacity by remember(initialProfile) { mutableStateOf(initialProfile.batteryCapacityKwh.toFloat()) }
-    var connector by remember(initialProfile) { mutableStateOf(initialProfile.connector) }
-    var battery by remember(initialProfile) { mutableStateOf(initialProfile.currentBatteryPercent.toFloat()) }
-    var consumption by remember(initialProfile) { mutableStateOf(initialProfile.consumptionWhPerKm.toFloat()) }
-    var reserve by remember(initialProfile) { mutableStateOf(initialProfile.reservePercent.toFloat()) }
-    var catalogId by remember(initialProfile) { mutableStateOf(initialProfile.catalogId) }
-    var catalogQuery by remember(initialProfile) {
+    var name by rememberSaveable(initialProfile) { mutableStateOf(initialProfile.name) }
+    var capacity by rememberSaveable(initialProfile) { mutableStateOf(initialProfile.batteryCapacityKwh.toFloat()) }
+    var connector by rememberSaveable(initialProfile) { mutableStateOf(initialProfile.connector) }
+    var battery by rememberSaveable(initialProfile) { mutableStateOf(initialProfile.currentBatteryPercent.toFloat()) }
+    var consumption by rememberSaveable(initialProfile) { mutableStateOf(initialProfile.consumptionWhPerKm.toFloat()) }
+    var reserve by rememberSaveable(initialProfile) { mutableStateOf(initialProfile.reservePercent.toFloat()) }
+    var catalogId by rememberSaveable(initialProfile) { mutableStateOf(initialProfile.catalogId) }
+    var catalogQuery by rememberSaveable(initialProfile) {
         mutableStateOf(VehicleCatalog.find(initialProfile.catalogId)?.displayName.orEmpty())
     }
-    var showCatalog by remember { mutableStateOf(false) }
-    var saved by remember { mutableStateOf(false) }
+    val catalogMatches = remember(catalogQuery) {
+        VehicleCatalog.entries.filter { it.displayName.contains(catalogQuery, ignoreCase = true) }.take(8)
+    }
+    var showCatalog by rememberSaveable { mutableStateOf(false) }
+    var saved by rememberSaveable { mutableStateOf(false) }
+    var saving by rememberSaveable { mutableStateOf(false) }
+    var saveFailed by rememberSaveable { mutableStateOf(false) }
+    var sourceOpenFailed by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
 
     Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        modifier = modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).verticalScroll(rememberScrollState()).padding(20.dp),
     ) {
-        Text("Araç profilim", color = colors.onSurface, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+        TextButton(onClick = onBack) {
+            VoltaviaIcon(VoltaviaIconKind.Back, colors.primary, contentDescription = "Geri")
+            Spacer(Modifier.width(6.dp))
+            Text("Geri")
+        }
+        Spacer(Modifier.height(4.dp))
+        Text("Araç profilim", color = colors.onSurface, fontSize = 27.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(6.dp))
         Text(
-            "Soket uyumunu ve rota önerilerini aracına göre düzenle.",
+            "Soket uyumunu ve enerji tahminlerini aracına göre düzenle.",
             color = colors.onSurfaceVariant,
             fontSize = 14.sp,
         )
@@ -99,21 +111,25 @@ fun VehicleProfileScreen(
                 Text("Kayıtlı araç", color = colors.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
                 androidx.compose.foundation.layout.Box {
-                    OutlinedTextField(
+                    VoltaviaTextField(
                         value = catalogQuery,
                         onValueChange = { catalogQuery = it; showCatalog = true },
-                        label = { Text("Elektrikli araç kataloğunda ara") },
-                        placeholder = { Text("Marka, model veya versiyon") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        label = "Elektrikli araç kataloğunda ara",
+                        placeholder = "Marka, model veya versiyon",
                     )
                     androidx.compose.material3.DropdownMenu(
                         expanded = showCatalog && catalogQuery.isNotBlank(),
                         onDismissRequest = { showCatalog = false },
                         modifier = Modifier.fillMaxWidth(.92f),
                     ) {
-                        VehicleCatalog.entries.filter { it.displayName.contains(catalogQuery, ignoreCase = true) }
-                            .take(8).forEach { item ->
+                        if (catalogMatches.isEmpty()) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Eşleşme bulunamadı. Marka veya modeli değiştir.") },
+                                enabled = false,
+                                onClick = {},
+                            )
+                        }
+                        catalogMatches.forEach { item ->
                                 androidx.compose.material3.DropdownMenuItem(
                                     text = {
                                         Column {
@@ -139,22 +155,41 @@ fun VehicleProfileScreen(
                 Text(
                     "Başlangıç kataloğu: ${VehicleCatalog.entries.size} varyant. Katalog tüketimi batarya/WLTP değerlerinden türetilen yaklaşık başlangıç değeridir; araç yılını ve ruhsat/üretici verisini doğrula.",
                     color = colors.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
                 )
-                VehicleCatalog.find(catalogId)?.let { item ->
+                val selectedCatalogVehicle = VehicleCatalog.find(catalogId)
+                if (selectedCatalogVehicle != null) {
+                    val item = selectedCatalogVehicle
                     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
-                    androidx.compose.material3.TextButton(onClick = { uriHandler.openUri(item.sourceUrl) }) {
+                    androidx.compose.material3.TextButton(onClick = {
+                        sourceOpenFailed = runCatching { uriHandler.openUri(item.sourceUrl) }.isFailure
+                    }) {
                         Text("Teknik kaynak: ${item.sourceLabel}")
                     }
+                    if (sourceOpenFailed) {
+                        Text("Bağlantı açılamadı. İnternet bağlantını veya varsayılan tarayıcını kontrol et.", color = colors.error, fontSize = 12.sp)
+                    }
+                } else {
+                    Text(
+                        "Özel araç profili · katalogla eşleştirilmedi. Girdiğin batarya ve tüketim değerlerini doğrula.",
+                        color = colors.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                    )
                 }
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
+                VoltaviaTextField(
                     value = name,
-                    onValueChange = { name = it; saved = false },
-                    label = { Text("Marka ve model") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    onValueChange = {
+                        name = it
+                        catalogId = "custom"
+                        catalogQuery = ""
+                        showCatalog = false
+                        sourceOpenFailed = false
+                        saved = false
+                    },
+                    label = "Marka ve model",
                 )
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -169,12 +204,13 @@ fun VehicleProfileScreen(
                 )
                 Spacer(Modifier.height(8.dp))
                 Text("Aracın soket tipi", color = colors.onSurface, fontWeight = FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("CCS2", "Type 2", "CHAdeMO").forEach { item ->
                         FilterChip(
                             selected = connector == item,
                             onClick = { connector = item; saved = false },
                             label = { Text(item) },
+                            modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
                 }
@@ -213,14 +249,31 @@ fun VehicleProfileScreen(
                 Spacer(Modifier.height(8.dp))
                 Button(
                     onClick = {
-                        onSave(VehicleProfile(name.trim(), capacity.toInt(), connector, battery.toInt(), consumption.toInt(), reserve.toInt(), catalogId))
-                        saved = true
+                        scope.launch {
+                            saving = true
+                            saved = false
+                            saveFailed = false
+                            try {
+                                onSave(VehicleProfile(name.trim(), capacity.toInt(), connector, battery.toInt(), consumption.toInt(), reserve.toInt(), catalogId))
+                                saved = true
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                saveFailed = true
+                            } finally {
+                                saving = false
+                            }
+                        }
                     },
-                    enabled = name.isNotBlank(),
+                    enabled = name.isNotBlank() && !saving,
                     modifier = Modifier.fillMaxWidth().height(50.dp),
                     shape = RoundedCornerShape(15.dp),
                 ) {
-                    Text(if (saved) "Araç profili kaydedildi" else "Araç profilini kaydet")
+                    Text(when { saving -> "Kaydediliyor…"; saved -> "Araç profili kaydedildi"; else -> "Araç profilini kaydet" })
+                }
+                if (saveFailed) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("Profil kaydedilemedi. Tekrar deneyebilirsin.", color = colors.error, fontSize = 12.sp)
                 }
             }
         }
@@ -249,7 +302,7 @@ fun VehicleProfileScreen(
                 Text("ⓘ", color = colors.primary, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    "Araç değerleri şimdilik bu prototipin örnek girdileridir. Resmî araç kataloğu bağlanmadan menzil veya şarj süresi garantisi verilmez.",
+                    "Katalogdaki batarya ve soket değerlerini aracının yılı ve donanımıyla doğrula. Mevcut batarya, tüketim ve rezerv senin girdiğin değerlerdir; menzil hesabı tahmindir, garanti değildir.",
                     color = colors.onSurfaceVariant,
                     fontSize = 12.sp,
                     lineHeight = 18.sp,

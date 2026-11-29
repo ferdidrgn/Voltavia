@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.ferdidrgn.voltavia.kmp
 
 import androidx.compose.ui.window.ComposeViewport

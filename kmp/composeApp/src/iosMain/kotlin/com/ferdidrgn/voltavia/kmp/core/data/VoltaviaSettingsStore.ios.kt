@@ -27,7 +27,7 @@ actual fun createVoltaviaSettingsStore(platformContext: Any?): DataStore<Prefere
                     appropriateForURL = null,
                     create = true,
                     error = null,
-                )?.path ?: error("Could not resolve the iOS documents directory.")
+                )?.path ?: "${platform.Foundation.NSHomeDirectory()}/Documents"
                 "$documents/$voltaviaSettingsFileName".toPath()
             },
         ),

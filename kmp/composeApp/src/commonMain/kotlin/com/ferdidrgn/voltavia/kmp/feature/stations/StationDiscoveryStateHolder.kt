@@ -1,0 +1,71 @@
+package com.ferdidrgn.voltavia.kmp.feature.stations
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+data class StationDiscoveryState(
+    val query: String = "",
+    val filter: String = "Tümü",
+    val connector: String? = null,
+    val radiusKm: Double? = null,
+    val city: String? = null,
+    val district: String? = null,
+    val sortMode: String = "Yakına göre",
+    val favoriteIds: Set<String> = emptySet(),
+)
+
+/** User intents for the shared map/list discovery feature. */
+sealed interface StationDiscoveryAction {
+    data class QueryChanged(val value: String) : StationDiscoveryAction
+    data class FilterSelected(val value: String) : StationDiscoveryAction
+    data class ConnectorSelected(val value: String?) : StationDiscoveryAction
+    data class RadiusSelected(val value: Double?) : StationDiscoveryAction
+    data class RegionSelected(val city: String?, val district: String?) : StationDiscoveryAction
+    data class SortSelected(val value: String) : StationDiscoveryAction
+    data class FavoritesChanged(val values: Set<String>) : StationDiscoveryAction
+    data class PreferencesRestored(
+        val filter: String,
+        val connector: String?,
+        val city: String?,
+        val district: String?,
+        val sortMode: String,
+        val favoriteIds: Set<String>,
+    ) : StationDiscoveryAction
+}
+
+/** Pure reducer keeps discovery behavior platform-independent and easy to reason about. */
+fun reduceStationDiscoveryState(
+    state: StationDiscoveryState,
+    action: StationDiscoveryAction,
+): StationDiscoveryState = when (action) {
+    is StationDiscoveryAction.QueryChanged -> state.copy(query = action.value)
+    is StationDiscoveryAction.FilterSelected -> state.copy(filter = action.value)
+    is StationDiscoveryAction.ConnectorSelected -> state.copy(connector = action.value)
+    is StationDiscoveryAction.RadiusSelected -> state.copy(radiusKm = action.value)
+    is StationDiscoveryAction.RegionSelected -> state.copy(
+        city = action.city,
+        district = action.district.takeIf { action.city != null },
+    )
+    is StationDiscoveryAction.SortSelected -> state.copy(sortMode = action.value)
+    is StationDiscoveryAction.FavoritesChanged -> state.copy(favoriteIds = action.values)
+    is StationDiscoveryAction.PreferencesRestored -> state.copy(
+        filter = action.filter,
+        connector = action.connector,
+        city = action.city,
+        district = action.district.takeIf { action.city != null },
+        sortMode = action.sortMode,
+        favoriteIds = action.favoriteIds,
+    )
+}
+
+/** MVI state holder shared by the map, station list, and home summary. */
+class StationDiscoveryStateHolder(initialState: StationDiscoveryState = StationDiscoveryState()) {
+    private val _state = MutableStateFlow(initialState)
+    val state: StateFlow<StationDiscoveryState> = _state.asStateFlow()
+
+    fun dispatch(action: StationDiscoveryAction) {
+        _state.update { current -> reduceStationDiscoveryState(current, action) }
+    }
+}

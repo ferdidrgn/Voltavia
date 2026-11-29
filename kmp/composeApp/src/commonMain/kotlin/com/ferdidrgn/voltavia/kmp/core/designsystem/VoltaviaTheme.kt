@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package com.ferdidrgn.voltavia.kmp.core.designsystem
 
 import androidx.compose.foundation.BorderStroke

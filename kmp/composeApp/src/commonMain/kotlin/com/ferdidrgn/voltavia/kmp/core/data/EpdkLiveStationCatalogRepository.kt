@@ -1,0 +1,194 @@
+package com.ferdidrgn.voltavia.kmp.core.data
+
+import com.ferdidrgn.voltavia.kmp.core.domain.stations.StationCatalogRepository
+import com.ferdidrgn.voltavia.kmp.core.domain.stations.StationCatalogSnapshot
+import com.ferdidrgn.voltavia.kmp.core.model.AvailabilityStatus
+import com.ferdidrgn.voltavia.kmp.core.model.ChargingStation
+import com.ferdidrgn.voltavia.kmp.core.model.DataConfidence
+import com.ferdidrgn.voltavia.kmp.core.model.StationFact
+import com.ferdidrgn.voltavia.kmp.core.model.provinceFromTurkishAddress
+import com.ferdidrgn.voltavia.kmp.core.platform.EpdkStationsHttpResponse
+import com.ferdidrgn.voltavia.kmp.core.platform.currentEpochMillis
+import com.ferdidrgn.voltavia.kmp.core.platform.requestEpdkStations
+import com.ferdidrgn.voltavia.kmp.core.platform.supportsOnlineEpdkStations
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+/** Queries the public EPDK registry once per app session and falls back to the packaged snapshot. */
+class EpdkLiveStationCatalogRepository(
+    private val snapshotRepository: StationCatalogRepository = EpdkSnapshotStationCatalogRepository(),
+    private val nowMillis: () -> Long = ::currentEpochMillis,
+    private val onlineSupported: () -> Boolean = { supportsOnlineEpdkStations },
+    private val request: suspend () -> EpdkStationsHttpResponse = ::requestEpdkStations,
+) : StationCatalogRepository {
+    private val mutex = Mutex()
+    private var packagedSnapshot: StationCatalogSnapshot? = null
+    private var loadedSnapshot: StationCatalogSnapshot? = null
+    private var lastAttemptAtMillis: Long? = null
+    private var lastFailureNotice: String? = null
+
+    override suspend fun loadSnapshot(): StationCatalogSnapshot = mutex.withLock {
+        loadedSnapshot?.let { return@withLock it }
+        val packaged = packagedSnapshot ?: snapshotRepository.loadSnapshot().also { packagedSnapshot = it }
+        if (!onlineSupported()) return@withLock packaged
+
+        val now = nowMillis()
+        val previousAttempt = lastAttemptAtMillis
+        if (previousAttempt != null && now - previousAttempt < MIN_REQUEST_INTERVAL_MILLIS) {
+            return@withLock withFailureNotice(packaged)
+        }
+        lastAttemptAtMillis = now
+
+        try {
+            val response = request()
+            if (response.statusCode !in 200..299) {
+                lastFailureNotice = when (response.statusCode) {
+                    429 -> "EPDK çevrimiçi sorgusu istek sınırına takıldı (429). Paket içi açık istasyon verisi gösteriliyor."
+                    else -> "EPDK çevrimiçi sorgusu HTTP ${response.statusCode} döndürdü. Paket içi açık istasyon verisi gösteriliyor."
+                }
+                return@withLock withFailureNotice(packaged)
+            }
+
+            val decoded = decodeEpdkStations(response.body, now)
+            if (decoded.snapshot.stations.isEmpty()) {
+                lastFailureNotice = "EPDK yanıtında kullanılabilir halka açık istasyon bulunamadı. Paket içi açık istasyon verisi gösteriliyor."
+                return@withLock withFailureNotice(packaged)
+            }
+            decoded.snapshot.copy(notice = buildString {
+                append("EPDK çevrimiçi sorgusu · ").append(decoded.snapshot.stations.size).append(" halka açık istasyon kaydı.")
+                append(" Kaynak yayın zamanı bilinmiyor; bu servis anlık uygunluk, tarife ve rezervasyon sağlamıyor.")
+                if (decoded.skippedRecords > 0) append(" ").append(decoded.skippedRecords).append(" geçersiz kayıt atlandı.")
+            }).also {
+                loadedSnapshot = it
+                lastFailureNotice = null
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            lastFailureNotice = "EPDK çevrimiçi sorgusuna ulaşılamadı. Paket içi açık istasyon verisi gösteriliyor."
+            withFailureNotice(packaged)
+        }
+    }
+
+    private fun withFailureNotice(packaged: StationCatalogSnapshot): StationCatalogSnapshot =
+        packaged.copy(notice = listOfNotNull(packaged.notice, lastFailureNotice).joinToString(" "))
+
+    private data class DecodedCatalog(val snapshot: StationCatalogSnapshot, val skippedRecords: Int)
+
+    private fun decodeEpdkStations(body: String, fetchedAtMillis: Long): DecodedCatalog {
+        require(body.encodeToByteArray().size <= MAX_EPDK_RESPONSE_BYTES) { "EPDK yanıtı izin verilen boyutu aştı." }
+        val root = Json { isLenient = true }.parseToJsonElement(body)
+        val rows = findStationRows(root) ?: error("EPDK yanıtında istasyon kayıtları bulunamadı.")
+        var skipped = 0
+        val stations = rows.mapNotNull { row ->
+            runCatching { parseStation(row) }.getOrNull().also { if (it == null) skipped++ }
+        }
+        return DecodedCatalog(
+            snapshot = StationCatalogSnapshot(
+                stations = stations,
+                sourceLabel = "EPDK · çevrimiçi sorgu",
+                isDemoData = false,
+                fetchedAtEpochMillis = fetchedAtMillis,
+                notice = null,
+            ),
+            skippedRecords = skipped,
+        )
+    }
+
+    private fun findStationRows(node: JsonElement): List<JsonObject>? = when (node) {
+        is JsonArray -> {
+            val objects = node.mapNotNull { runCatching { it.jsonObject }.getOrNull() }
+            if (objects.isNotEmpty() && objects.any { row -> row.keys.any(::isStationKey) }) objects
+            else node.firstNotNullOfOrNull(::findStationRows)
+        }
+        is JsonObject -> {
+            if (node.keys.any(::isStationKey)) listOf(node)
+            else node.values.firstNotNullOfOrNull(::findStationRows)
+        }
+        else -> null
+    }
+
+    private fun isStationKey(key: String): Boolean = key.lowercase() in setOf(
+        "sarjistasyonuno", "sarjistasyonuadi", "enlem", "boylam", "soketler",
+    )
+
+    private fun parseStation(row: JsonObject): ChargingStation? {
+        val serviceType = row.text("hizmetSekli", "HIZMET_SEKLI")
+        if (serviceType != null && !serviceType.equals("HALKA_ACIK", ignoreCase = true)) return null
+        val stationNumber = row.text("sarjIstasyonuNo", "sarjistasyonuno", "istasyonNo")?.trim().orEmpty()
+        if (stationNumber.isBlank()) return null
+        val latitude = row.number("enlem", "latitude", "lat")?.takeIf { it in TURKEY_LATITUDE }
+            ?: return null
+        val longitude = row.number("boylam", "longitude", "lon")?.takeIf { it in TURKEY_LONGITUDE }
+            ?: return null
+        val address = row.text("adres", "address")?.trim().orEmpty().ifBlank { "Adres bilgisi yok" }
+        val socketRows = row["soketler"]?.let { runCatching { it.jsonArray }.getOrNull() }.orEmpty()
+        val socketInfo = socketRows.mapNotNull { socket ->
+            val value = runCatching { socket.jsonObject }.getOrNull() ?: return@mapNotNull null
+            val connector = normalizeConnector(value.text("soketTuru", "soketTipi", "connectorType"))
+            val power = value.number("soketGucu", "guc", "powerKw")?.takeIf { it > 0.0 }
+            SocketInfo(connector, power)
+        }
+        val connectors = socketInfo.mapNotNull { it.connector }.distinct().sorted()
+        val maxPower = socketInfo.mapNotNull { it.powerKw }.maxOrNull()
+        val source = "EPDK · halka açık istasyon sorgusu"
+        return ChargingStation(
+            id = "epdk:$stationNumber",
+            name = row.text("sarjIstasyonuAdi", "istasyonAdi", "ad")?.trim()?.takeIf(String::isNotBlank)
+                ?: "İsimsiz şarj istasyonu",
+            operatorName = row.text("sarjAgiIsletmecisiUnvan", "sarjIstasyonuIsletmecisi", "marka")
+                ?.trim()?.takeIf(String::isNotBlank) ?: "İşletmeci bilgisi yok",
+            address = address,
+            distanceKm = null,
+            city = row.text("il", "province", "city")?.trim()?.takeIf(String::isNotBlank)
+                ?: provinceFromTurkishAddress(address),
+            district = row.text("ilce", "district")?.trim()?.takeIf(String::isNotBlank),
+            connectors = connectors,
+            powerKw = maxPower,
+            pricePerKwh = null,
+            availability = AvailabilityStatus.Unknown,
+            sourceLabel = source,
+            updatedAtLabel = "EPDK sorgusu · kaynak yayın zamanı bilinmiyor",
+            latitude = latitude,
+            longitude = longitude,
+            connectorsFact = StationFact(connectors, source, null, DataConfidence.RegulatorPublished),
+            powerFact = maxPower?.let { StationFact(it, source, null, DataConfidence.RegulatorPublished) },
+        )
+    }
+
+    private fun normalizeConnector(raw: String?): String? = when (raw?.uppercase()?.replace("_", "")?.replace("-", "")) {
+        "AC_TYPE2", "ACTYPE2", "TYPE2" -> "Type 2"
+        "AC_TYPE1", "ACTYPE1", "TYPE1" -> "Type 1"
+        "DC_CCS", "DCCCS", "DC_CCS2", "DCCCS2", "CCS", "CCS2" -> "CCS2"
+        "DC_CHADEMO", "DCCHADEMO", "CHADEMO" -> "CHAdeMO"
+        "DC_GBT", "DCGBT", "GB/T", "GBT" -> "GB/T"
+        "AC_GBT", "ACGBT" -> "GB/T AC"
+        else -> null
+    }
+
+    private fun JsonObject.text(vararg keys: String): String? = keys.firstNotNullOfOrNull { key ->
+        entries.firstOrNull { it.key.equals(key, ignoreCase = true) }
+            ?.value?.let { runCatching { it.jsonPrimitive.contentOrNull }.getOrNull() }
+    }
+
+    private fun JsonObject.number(vararg keys: String): Double? = text(*keys)?.replace(',', '.')
+        ?.toDoubleOrNull()?.takeIf(Double::isFinite)
+
+    private data class SocketInfo(val connector: String?, val powerKw: Double?)
+
+    companion object {
+        private const val MIN_REQUEST_INTERVAL_MILLIS = 60_000L
+        private const val MAX_EPDK_RESPONSE_BYTES = 24 * 1024 * 1024
+        private val TURKEY_LATITUDE = 35.0..43.0
+        private val TURKEY_LONGITUDE = 25.0..46.0
+    }
+}

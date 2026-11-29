@@ -4,71 +4,92 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.weight
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.ui.text.input.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.ferdidrgn.voltavia.kmp.feature.vehicle.VehicleProfile
-
-data class RoutePlanDraft(
-    val origin: String,
-    val destination: String,
-    val currentBatteryPercent: Int,
-    val arrivalReservePercent: Int,
-    val userEstimatedDistanceKm: Double?,
-)
+import com.ferdidrgn.voltavia.kmp.core.model.VehicleProfile
+import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaTextField
+import com.ferdidrgn.voltavia.kmp.core.domain.route.estimateRouteEnergy
+import com.ferdidrgn.voltavia.kmp.core.domain.route.DrivingRoutePlan
+import com.ferdidrgn.voltavia.kmp.core.domain.route.PlanDrivingRoute
+import com.ferdidrgn.voltavia.kmp.core.domain.route.RoutePlanningFailure
+import com.ferdidrgn.voltavia.kmp.core.domain.route.RoutePlanningResult
+import com.ferdidrgn.voltavia.kmp.core.platform.supportsOnlineRoutePlanning
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @Composable
 fun RoutePlannerScreen(
-    initialOrigin: String = "Kadıköy, İstanbul",
-    initialDestination: String = "Bursa, Türkiye",
+    initialRoutePlan: DrivingRoutePlan? = null,
+    initialOrigin: String = initialRoutePlan?.originLabel ?: "Kadıköy, İstanbul",
+    initialDestination: String = initialRoutePlan?.destinationLabel ?: "Bursa, Türkiye",
     initialBatteryPercent: Int = 64,
     initialReservePercent: Int = 15,
     vehicle: VehicleProfile = VehicleProfile("Demo EV", 88, "CCS2", initialBatteryPercent, reservePercent = initialReservePercent),
-    onPlanRequested: (RoutePlanDraft) -> Unit = {},
+    planDrivingRoute: PlanDrivingRoute,
+    onRoutePlanChanged: (DrivingRoutePlan?) -> Unit = {},
+    onOpenRouteMap: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var origin by remember(initialOrigin) { mutableStateOf(initialOrigin) }
-    var destination by remember(initialDestination) { mutableStateOf(initialDestination) }
-    var battery by remember(initialBatteryPercent) { mutableStateOf(initialBatteryPercent.toFloat()) }
-    var reserve by remember(initialReservePercent) { mutableStateOf(initialReservePercent.toFloat()) }
-    var distanceInput by remember { mutableStateOf("") }
-    val energyEstimate = estimateRouteEnergy(distanceInput.replace(',', '.').toDoubleOrNull() ?: 0.0, vehicle.copy(
+    var origin by rememberSaveable { mutableStateOf(initialOrigin) }
+    var destination by rememberSaveable { mutableStateOf(initialDestination) }
+    var battery by rememberSaveable(initialBatteryPercent) { mutableStateOf(initialBatteryPercent.toFloat()) }
+    var reserve by rememberSaveable(initialReservePercent) { mutableStateOf(initialReservePercent.toFloat()) }
+    var distanceInput by rememberSaveable { mutableStateOf("") }
+    var planRequested by rememberSaveable { mutableStateOf(initialRoutePlan != null) }
+    var routeConsent by rememberSaveable { mutableStateOf(false) }
+    var routeLoading by remember { mutableStateOf(false) }
+    var routePlan by remember(origin, destination, initialRoutePlan) { mutableStateOf(initialRoutePlan) }
+    var routeFailure by remember(origin, destination) { mutableStateOf<RoutePlanningFailure?>(null) }
+    val scope = rememberCoroutineScope()
+    val distanceKm = distanceInput.replace(',', '.').toDoubleOrNull()
+    val effectiveDistanceKm = routePlan?.distanceKm ?: distanceKm
+    val distanceValid = effectiveDistanceKm != null && if (routePlan != null) effectiveDistanceKm > 0.0 else effectiveDistanceKm in 1.0..5_000.0
+    val distanceInvalid = routePlan == null && distanceInput.isNotBlank() && !distanceValid
+    val energyEstimate = if (distanceValid) estimateRouteEnergy(effectiveDistanceKm, vehicle.copy(
         currentBatteryPercent = battery.toInt(), reservePercent = reserve.toInt(),
-    ))
+    )) else null
     val colors = MaterialTheme.colorScheme
 
     Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        modifier = modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).verticalScroll(rememberScrollState()).padding(20.dp),
     ) {
-        Text("Yol planı", color = colors.onSurface, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+        Text("Yol planı", color = colors.onSurface, fontSize = 27.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(6.dp))
         Text(
-            "Aracın ve tercih ettiğin varış rezervi için şarj duraklarını hazırla.",
+            "Yer adını göndererek yol rotası bulabilir veya mesafeyi elle girerek yalnızca enerji tahmini alabilirsin.",
             color = colors.onSurfaceVariant,
             fontSize = 14.sp,
         )
@@ -80,21 +101,31 @@ fun RoutePlannerScreen(
             colors = CardDefaults.cardColors(containerColor = colors.surface),
         ) {
             Column(Modifier.padding(18.dp)) {
-                OutlinedTextField(
+                VoltaviaTextField(
                     value = origin,
-                    onValueChange = { origin = it },
-                    label = { Text("Nereden") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    onValueChange = { origin = it; routePlan = null; routeFailure = null; onRoutePlanChanged(null); planRequested = false },
+                    label = "Başlangıç adı · sonuç etiketi",
+                    enabled = !routeLoading,
                 )
                 Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
+                VoltaviaTextField(
                     value = destination,
-                    onValueChange = { destination = it },
-                    label = { Text("Nereye") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    onValueChange = { destination = it; routePlan = null; routeFailure = null; onRoutePlanChanged(null); planRequested = false },
+                    label = "Varış adı · sonuç etiketi",
+                    enabled = !routeLoading,
                 )
+                if (supportsOnlineRoutePlanning) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = routeConsent, onCheckedChange = { routeConsent = it })
+                        Text(
+                            "Rotayı bulmak için bu iki yer adının OpenStreetMap Nominatim'e, bulunan koordinatların OSRM demo servisine gönderilmesini kabul ediyorum.",
+                            color = colors.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                        )
+                    }
+                }
                 Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Yola çıkış bataryası", color = colors.onSurface, modifier = Modifier.weight(1f))
@@ -102,8 +133,8 @@ fun RoutePlannerScreen(
                 }
                 Slider(
                     value = battery,
-                    onValueChange = { battery = it },
-                    valueRange = 10f..100f,
+                    onValueChange = { battery = it; planRequested = false },
+                    valueRange = 0f..100f,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -112,19 +143,30 @@ fun RoutePlannerScreen(
                 }
                 Slider(
                     value = reserve,
-                    onValueChange = { reserve = it },
+                    onValueChange = { reserve = it; planRequested = false },
                     valueRange = 5f..40f,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
+                VoltaviaTextField(
                     value = distanceInput,
-                    onValueChange = { distanceInput = it.filter { char -> char.isDigit() || char == '.' || char == ',' } },
-                    label = { Text("Tahmini yol mesafesi (km, isteğe bağlı)") },
-                    supportingText = { Text("Harita rotası değildir; elindeki mesafe için enerji hesabı yapar.") },
+                    onValueChange = { value ->
+                        distanceInput = value.filter { char -> char.isDigit() || char == '.' || char == ',' }.take(8)
+                        routePlan = null
+                        routeFailure = null
+                        onRoutePlanChanged(null)
+                        planRequested = false
+                    },
+                    label = "Yol mesafesi (km)",
+                    isError = distanceInvalid,
+                    enabled = !routeLoading,
+                    supportingText = when {
+                        distanceInvalid && routePlan == null -> "1–5.000 km arasında geçerli bir mesafe gir. Ondalık için virgül veya nokta kullan."
+                        routePlan != null -> "Mesafe yol ağı üzerinden hesaplandı; enerji değeri araç tüketim tahminidir."
+                        distanceInput.isBlank() -> "Gerçek rota için yukarıdaki onayı ver; istersen manuel mesafeyi de girebilirsin."
+                        else -> "Elle girilen mesafe tahminidir; harita rotasıyla doğrulanmadı."
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
                 )
                 if (energyEstimate != null) {
                     Spacer(Modifier.height(10.dp))
@@ -149,29 +191,123 @@ fun RoutePlannerScreen(
                     }
                 }
                 Spacer(Modifier.height(10.dp))
+                if (supportsOnlineRoutePlanning) {
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                routeLoading = true
+                                routeFailure = null
+                                routePlan = null
+                                onRoutePlanChanged(null)
+                                planRequested = false
+                                try {
+                                    when (val result = planDrivingRoute(origin, destination)) {
+                                        is RoutePlanningResult.Success -> {
+                                            routePlan = result.plan
+                                            onRoutePlanChanged(result.plan)
+                                            planRequested = true
+                                        }
+                                        is RoutePlanningResult.Failure -> routeFailure = result.reason
+                                    }
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    routeFailure = RoutePlanningFailure.NetworkUnavailable
+                                } finally {
+                                    routeLoading = false
+                                }
+                            }
+                        },
+                        enabled = routeConsent && origin.trim().length >= 2 && destination.trim().length >= 2 && !routeLoading,
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        shape = RoundedCornerShape(15.dp),
+                    ) {
+                        Text(if (routeLoading) "Rota aranıyor…" else "Gerçek yol rotasını bul")
+                    }
+                    routeFailure?.let { failure ->
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            routeFailureMessage(failure),
+                            color = if (failure == RoutePlanningFailure.UnsupportedPlatform) colors.tertiary else colors.error,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                } else {
+                    Text(
+                        "Bu platformda açık rota sağlayıcısı yapılandırılmadı. Manuel enerji tahminini kullanabilirsin.",
+                        color = colors.onSurfaceVariant,
+                        fontSize = 12.sp,
+                    )
+                }
                 Button(
                     onClick = {
-                        onPlanRequested(RoutePlanDraft(origin.trim(), destination.trim(), battery.toInt(), reserve.toInt(), distanceInput.replace(',', '.').toDoubleOrNull()))
+                        routePlan = null
+                        routeFailure = null
+                        onRoutePlanChanged(null)
+                        planRequested = true
                     },
-                    enabled = origin.isNotBlank() && destination.isNotBlank(),
+                    enabled = !routeLoading && origin.isNotBlank() && destination.isNotBlank() && distanceKm != null && distanceKm in 1.0..5_000.0,
                     modifier = Modifier.fillMaxWidth().height(50.dp),
                     shape = RoundedCornerShape(15.dp),
                 ) {
-                    Text("Durak adaylarını göster")
+                    Text("Elle girilen mesafeyi hesapla")
                 }
             }
         }
 
-        Spacer(Modifier.height(18.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Örnek durak adayları", color = colors.onSurface, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        if (planRequested && energyEstimate != null && effectiveDistanceKm != null) {
+            Spacer(Modifier.height(18.dp))
+            Text("Enerji tahmini", color = colors.onSurface, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(10.dp))
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = colors.surfaceVariant),
+            ) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("${origin.trim()} → ${destination.trim()}", color = colors.onSurface, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "${formatDistanceKm(effectiveDistanceKm)} km ${if (routePlan != null) "yol rotası" else "kullanıcı tahmini"} · yaklaşık ${(energyEstimate.energyNeededKwh * 10).toInt() / 10.0} kWh",
+                        color = colors.onSurfaceVariant,
+                    )
+                    routePlan?.let { route ->
+                        val minutes = (route.durationSeconds / 60).roundToInt()
+                        Text("Tahmini sürüş: ${minutes / 60} sa ${minutes % 60} dk", color = colors.onSurfaceVariant)
+                        Text("Rota sağlayıcısı: ${route.provider} · OSM atfı", color = colors.onSurfaceVariant, fontSize = 12.sp)
+                    }
+                    Text("Tahmini varış bataryası: %${energyEstimate.arrivalBatteryPercent}", color = colors.onSurfaceVariant)
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        if (energyEstimate.reserveMet) "Girilen değerlere göre rezerv hedefi karşılanıyor."
+                        else "Girilen değerlere göre rezerv hedefi karşılanmıyor; ara şarj gerekebilir.",
+                        color = if (energyEstimate.reserveMet) colors.primary else colors.error,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    routePlan?.let {
+                        Spacer(Modifier.height(10.dp))
+                        Button(onClick = onOpenRouteMap, modifier = Modifier.fillMaxWidth()) {
+                            Text("Güzergâhı haritada göster")
+                        }
+                    }
+                }
+            }
+            if (routePlan == null) {
+                Spacer(Modifier.height(10.dp))
+                Surface(color = colors.tertiaryContainer, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "Gerçek yol geometrisi ve istasyon kataloğu bağlı değil; bu yüzden rota veya şarj durağı önerisi üretilmedi.",
+                    color = colors.onTertiaryContainer,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.padding(14.dp),
+                )
+                }
+            }
         }
-        Spacer(Modifier.height(4.dp))
-        Text("Gerçek rota ve menzil verisi bağlı değil.", color = colors.onSurfaceVariant, fontSize = 12.sp)
-        Spacer(Modifier.height(10.dp))
-        SampleStopCard("Gebze dinlenme tesisi", "Örnek ağ · CCS2 · güç bilgisi doğrulanmadı")
-        Spacer(Modifier.height(9.dp))
-        SampleStopCard("Osmangazi çevresi", "Örnek ağ · araç uyumu ve doluluk bilinmiyor")
+
         Spacer(Modifier.height(14.dp))
         Surface(color = colors.primary.copy(alpha = .10f), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
             Text(
@@ -185,18 +321,20 @@ fun RoutePlannerScreen(
     }
 }
 
-@Composable
-private fun SampleStopCard(title: String, detail: String) {
-    val colors = MaterialTheme.colorScheme
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceVariant),
-    ) {
-        Column(Modifier.padding(15.dp)) {
-            Text(title, color = colors.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Spacer(Modifier.height(4.dp))
-            Text(detail, color = colors.onSurfaceVariant, fontSize = 12.sp)
-        }
-    }
+private fun routeFailureMessage(failure: RoutePlanningFailure): String = when (failure) {
+    RoutePlanningFailure.InvalidInput -> "Başlangıç ve varış için farklı, en az iki karakterli yer adları gir."
+    RoutePlanningFailure.OriginNotFound -> "Başlangıç yeri bulunamadı. Daha açık bir il/ilçe adı dene."
+    RoutePlanningFailure.DestinationNotFound -> "Varış yeri bulunamadı. Daha açık bir il/ilçe adı dene."
+    RoutePlanningFailure.NoRoadRoute -> "Bu iki yer arasında yol rotası bulunamadı."
+    RoutePlanningFailure.RateLimited -> "Rota servisi çok sık kullanıldı. Biraz bekleyip tekrar dene."
+    RoutePlanningFailure.UnsupportedPlatform -> "Bu platformda açık rota sağlayıcısı yapılandırılmadı."
+    RoutePlanningFailure.NetworkUnavailable -> "Rota servisine şu an ulaşılamıyor. Bağlantını kontrol et veya mesafeyi elle gir."
+    RoutePlanningFailure.InvalidProviderResponse -> "Rota servisi geçersiz bir yanıt verdi. Daha sonra tekrar dene."
+}
+
+private fun formatDistanceKm(distanceKm: Double): String {
+    val tenths = (distanceKm * 10).roundToInt()
+    val whole = tenths / 10
+    val decimal = tenths % 10
+    return if (decimal == 0) whole.toString() else "$whole,$decimal"
 }

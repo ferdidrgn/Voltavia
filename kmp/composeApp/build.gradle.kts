@@ -23,11 +23,16 @@ kotlin {
     }
 
     sourceSets {
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
         commonMain.dependencies {
             implementation(compose.runtime)
             implementation(compose.foundation)
-            implementation("org.jetbrains.compose.material3:material3:1.5.0")
+            implementation("org.jetbrains.compose.material3:material3:1.11.0-alpha07")
             implementation(compose.ui)
+            implementation(compose.components.resources)
+            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
             implementation("androidx.datastore:datastore-core:1.3.0")
             implementation("androidx.datastore:datastore-core-okio:1.3.0")
             implementation("androidx.datastore:datastore-preferences-core:1.3.0")
@@ -35,13 +40,27 @@ kotlin {
         }
         androidMain.dependencies {
             implementation("androidx.activity:activity-compose:1.12.0")
+            implementation("org.maplibre.compose:maplibre-compose:0.20.0")
+            implementation("org.maplibre.compose:location:0.20.0")
+            runtimeOnly("org.maplibre.compose:maplibre-compose-runtime-opengl-android:0.20.0")
+            implementation("io.ktor:ktor-client-core:3.6.2")
+            implementation("io.ktor:ktor-client-cio:3.6.2")
+        }
+        iosMain.dependencies {
+            implementation("io.ktor:ktor-client-core:3.6.2")
+            implementation("io.ktor:ktor-client-cio:3.6.2")
         }
     }
 }
 
+compose.resources {
+    packageOfResClass = "com.ferdidrgn.voltavia.kmp.generated.resources"
+    generateResClass = always
+}
+
 android {
     namespace = "com.ferdidrgn.voltavia.kmp"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.ferdidrgn.voltavia.kmp"

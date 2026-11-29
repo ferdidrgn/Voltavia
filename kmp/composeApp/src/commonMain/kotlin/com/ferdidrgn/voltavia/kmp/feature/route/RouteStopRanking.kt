@@ -26,7 +26,7 @@ fun rankRouteStops(
         .sortedWith(
             compareBy<RouteStopCandidate> { availabilityRank(it.station.availability) }
                 .thenBy { it.detourKm }
-                .thenByDescending { it.station.powerKw },
+                .thenByDescending { it.station.powerKw ?: Double.NEGATIVE_INFINITY },
         )
 }
 

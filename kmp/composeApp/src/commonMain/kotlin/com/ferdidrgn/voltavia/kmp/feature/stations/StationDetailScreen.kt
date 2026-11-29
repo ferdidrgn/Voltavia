@@ -6,14 +6,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -23,40 +27,94 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ferdidrgn.voltavia.kmp.core.model.AvailabilityStatus
 import com.ferdidrgn.voltavia.kmp.core.model.DataConfidence
-import com.ferdidrgn.voltavia.kmp.core.model.DataConfidence
 import com.ferdidrgn.voltavia.kmp.core.model.ChargingStation
+import com.ferdidrgn.voltavia.kmp.core.platform.PlatformBackHandler
+import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaIcon
+import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaIconKind
 
 @Composable
 fun StationDetailScreen(
     station: ChargingStation,
+    isDemoCatalog: Boolean,
+    catalogNotice: String?,
     isFavorite: Boolean,
     onBack: () -> Unit,
     onToggleFavorite: () -> Unit,
-    onStartCharging: () -> Unit,
-    onOpenOperator: () -> Unit,
+    onOpenOperator: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+    PlatformBackHandler(enabled = true, onBack = onBack)
+    Column(
+        modifier.fillMaxSize()
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp),
+    ) {
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = onBack) { Text("‹  İstasyonlara dön") }
-            TextButton(onClick = onToggleFavorite) { Text(if (isFavorite) "♥ Kaydedildi" else "♡ Kaydet") }
+            TextButton(onClick = onBack) {
+                VoltaviaIcon(VoltaviaIconKind.Back, MaterialTheme.colorScheme.primary, contentDescription = "Geri")
+                Text("İstasyonlara dön")
+            }
+            TextButton(onClick = onToggleFavorite) {
+                VoltaviaIcon(
+                    if (isFavorite) VoltaviaIconKind.FavoriteSelected else VoltaviaIconKind.Favorite,
+                    MaterialTheme.colorScheme.primary,
+                    contentDescription = if (isFavorite) "Favorilerden çıkar" else "Favorilere ekle",
+                )
+                Text(if (isFavorite) "Kaydedildi" else "Kaydet")
+            }
         }
         Spacer(Modifier.height(8.dp))
         Text(station.operatorName, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(3.dp))
-        Text(station.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+        Text(
+            station.name,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 25.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.semantics { heading() },
+        )
         Spacer(Modifier.height(6.dp))
         Text(station.address, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+        if (isDemoCatalog) {
+            Spacer(Modifier.height(12.dp))
+            Surface(
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    "Demo noktası · konum, güç ve soket değerleri temsilidir. Canlı uygunluk ve tarife bilgisi yok.",
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 11.dp),
+                )
+            }
+        }
+        if (!isDemoCatalog && catalogNotice != null) {
+            Spacer(Modifier.height(12.dp))
+            Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    catalogNotice,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 11.dp),
+                )
+            }
+        }
         Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StationTag("${station.distanceKm} km")
-            StationTag("${station.powerKw.toInt()} kW")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StationTag(station.distanceKm?.let { "${(it * 10).toInt() / 10.0} km" } ?: "Mesafe bilinmiyor")
+            StationTag(station.powerKw?.let { "${it.toInt()} kW" } ?: "Güç bilgisi yok")
             StatusTag(station.availability)
         }
         Spacer(Modifier.height(18.dp))
@@ -67,7 +125,7 @@ fun StationDetailScreen(
                 station.connectors.forEach { connector ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(connector, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
-                        Text("Uyumluluğu araç profilinde kontrol et", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        Text("Uyumluluğu araç profilinde kontrol et", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     }
                 }
             }
@@ -101,26 +159,36 @@ fun StationDetailScreen(
             Text(stateDescription, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         }
         Spacer(Modifier.height(12.dp))
-        if (station.chargingStartSupported) {
-            Button(onClick = onStartCharging, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                Text("Şarj akışını aç")
-            }
-        } else {
-            OutlinedButton(onClick = onOpenOperator, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+        if (station.operatorAppUri != null) {
+            OutlinedButton(onClick = { onOpenOperator(station.operatorAppUri) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                 Text("Operatör uygulamasında aç")
             }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Şarj ve ödeme işlemleri operatör uygulamasında tamamlanır.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+            )
+        } else {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    "Bu demo noktada operatör bağlantısı yok. Şarj başlatma kullanılamıyor.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+                )
+            }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Şarj başlatma yalnızca bu istasyon için doğrulanmış operatör bağlantısı olduğunda kullanılabilir.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-        )
     }
 }
 
 private fun confidenceLabel(confidence: DataConfidence): String = when (confidence) {
     DataConfidence.Verified -> "doğrulanmış"
+    DataConfidence.RegulatorPublished -> "EPDK statik kaydı"
     DataConfidence.OperatorReported -> "operatör bildirimi"
     DataConfidence.CommunityReported -> "topluluk bildirimi"
     DataConfidence.Unverified -> "doğrulanmamış"
@@ -135,7 +203,13 @@ private fun DetailPanel(title: String, content: @Composable ColumnScope.() -> Un
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(16.dp)) {
-            Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                title,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.semantics { heading() },
+            )
             Spacer(Modifier.height(8.dp))
             content()
         }
