@@ -85,7 +85,7 @@ fun ChargingHistoryScreen(
                     }
                 }
                 Spacer(Modifier.height(16.dp))
-                Text("Henüz oturum kaydı yok", color = colors.onSurface, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text("Oturum kaynağı bağlı değil", color = colors.onSurface, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "Bu demo sürümde hesabın veya yetkili bir şarj operatörünün oturum servisi bağlı değil. Bu nedenle burada sahte şarj, enerji ya da ödeme kaydı gösterilmiyor.",
