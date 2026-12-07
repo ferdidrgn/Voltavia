@@ -66,6 +66,23 @@ class OperatorSummaryTest {
         assertTrue(isKnownOperatorName("ZES DİJİTAL"))
     }
 
+    @Test
+    fun doesNotPresentEpdkMissingOperatorFallbackAsACompany() {
+        val sourceFallback = "İşletmeci bilgisi yok"
+        val summary = summarizeOperators(
+            listOf(
+                station("1", sourceFallback),
+                station("2", "İŞLETMECİ BİLGİSİ YOK"),
+                station("3", "isletmeci bilgisi yok"),
+            ),
+        )
+
+        assertEquals(emptyList(), summary)
+        assertFalse(isKnownOperatorName(sourceFallback))
+        assertFalse(isKnownOperatorName("İŞLETMECİ BİLGİSİ YOK"))
+        assertFalse(isKnownOperatorName("isletmeci bilgisi yok"))
+    }
+
     private fun station(id: String, operator: String) = ChargingStation(
         id = id,
         name = "İstasyon $id",

@@ -28,6 +28,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -40,10 +42,34 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** Voltavia's editorial type scale: confident headings, calm body copy, legible metrics. */
+private val VoltaviaTypography = Typography(
+    displayLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 40.sp, lineHeight = 44.sp, letterSpacing = (-1.1).sp),
+    displayMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 39.sp, letterSpacing = (-.7).sp),
+    headlineLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-.35).sp),
+    headlineMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 23.sp, lineHeight = 29.sp, letterSpacing = (-.2).sp),
+    titleLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 26.sp),
+    bodyLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = .05.sp),
+    bodyMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
+    labelLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = .15.sp),
+)
+
+/** Softer editorial corners, with circular controls kept explicitly circular. */
+private val VoltaviaShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(36.dp),
+)
 
 /** Ready-to-use color palettes. The palette choice is not tied to a user's gender. */
 enum class ThemePreset(
@@ -69,51 +95,51 @@ enum class ThemePreset(
 ) {
     Harbor(
         "Orman", Color(0xFFB8F34A), true, false,
-        Color(0xFFEFF6EB), Color(0xFF07140D), Color(0xFFF8FCF6), Color(0xFF0D1D13), Color(0xFFE6EFE1), Color(0xFF14291B),
-        Color(0xFFB8F34A), Color(0xFF43DE86), Color(0xFF68D8F2),
-        Color(0xFF1A2A1D), Color(0xFFF1F8EE), Color(0xFF506653), Color(0xFFB0C2AA), Color(0xFFBECDB9), Color(0xFF294A34),
+        Color(0xFFF2F1E7), Color(0xFF10231B), Color(0xFFFBFAF3), Color(0xFF172D24), Color(0xFFE7E9D9), Color(0xFF203A2E),
+        Color(0xFF477A16), Color(0xFF087F70), Color(0xFF6B61A8),
+        Color(0xFF15271F), Color(0xFFF2F5E9), Color(0xFF4B6054), Color(0xFFB9C8BC), Color(0xFFBFCABF), Color(0xFF365244),
     ),
     Rose(
         "Gül", Color(0xFFFA78C7), true, false,
-        Color(0xFFFBF0F7), Color(0xFF130B18), Color(0xFFFFF8FC), Color(0xFF21142A), Color(0xFFF3E7EF), Color(0xFF2B1B36),
-        Color(0xFFFA78C7), Color(0xFFD6A0FF), Color(0xFF68D8F2),
-        Color(0xFF291B2C), Color(0xFFFFF5FC), Color(0xFF625366), Color(0xFFC5B4C6), Color(0xFFE0CBD8), Color(0xFF49354F),
+        Color(0xFFFFF0EC), Color(0xFF281719), Color(0xFFFFF9F5), Color(0xFF342020), Color(0xFFF6E5DF), Color(0xFF422929),
+        Color(0xFFB83E55), Color(0xFF8A5D89), Color(0xFF167D76),
+        Color(0xFF30201F), Color(0xFFFFF2EC), Color(0xFF6C514D), Color(0xFFD3BDB6), Color(0xFFE3C8C0), Color(0xFF62423F),
     ),
     Violet(
         "Menekşe", Color(0xFFB28AFF), true, false,
-        Color(0xFFF3F0FA), Color(0xFF100C19), Color(0xFFFCFAFF), Color(0xFF1D1729), Color(0xFFE9E4F2), Color(0xFF292039),
-        Color(0xFFB28AFF), Color(0xFF79DCC4), Color(0xFFFF86C8),
-        Color(0xFF241D32), Color(0xFFF6F2FF), Color(0xFF5F586D), Color(0xFFB8B0C8), Color(0xFFD1C9DE), Color(0xFF403653),
+        Color(0xFFF0EDF8), Color(0xFF1C192B), Color(0xFFFAF8FF), Color(0xFF262238), Color(0xFFE6E1F0), Color(0xFF322C48),
+        Color(0xFF6552A0), Color(0xFF147D70), Color(0xFFAF496F),
+        Color(0xFF252137), Color(0xFFF5F1FF), Color(0xFF5E586F), Color(0xFFC0B9D1), Color(0xFFD2CBE0), Color(0xFF49415F),
     ),
     Amber(
         "Kehribar", Color(0xFFFFC15C), true, false,
-        Color(0xFFFFF6E8), Color(0xFF171108), Color(0xFFFFFBF2), Color(0xFF261D10), Color(0xFFF2E8D7), Color(0xFF342818),
-        Color(0xFFFFC15C), Color(0xFF9FE0C3), Color(0xFF68D8F2),
-        Color(0xFF332713), Color(0xFFFFF8EB), Color(0xFF685838), Color(0xFFC8B99E), Color(0xFFE3D4B7), Color(0xFF51432B),
+        Color(0xFFF8F0DF), Color(0xFF272015), Color(0xFFFFFAEF), Color(0xFF342A1C), Color(0xFFEFE3CC), Color(0xFF443724),
+        Color(0xFF94620C), Color(0xFF147762), Color(0xFF92547E),
+        Color(0xFF302719), Color(0xFFFFF7E8), Color(0xFF67583D), Color(0xFFCBBEAA), Color(0xFFE0D1B8), Color(0xFF534630),
     ),
     Glass(
         "Cam", Color(0xFF8CD83D), false, true,
-        Color(0xFFF0ECF6), Color(0xFF17151E), Color(0xFFFFFCF6), Color(0xFF211F2A), Color(0xFFFFFFFF), Color(0xFF2D2938),
-        Color(0xFF176B3B), Color(0xFF087F90), Color(0xFFAD367D),
-        Color(0xFF1E1A24), Color(0xFFF4F0F7), Color(0xFF5E5865), Color(0xFFCAC3D1), Color(0xFFD9D1E2), Color(0xFF4E465D),
+        Color(0xFFEBF1E8), Color(0xFF11251D), Color(0xFFF6F9F2), Color(0xFF193329), Color(0xFFE8F0E4), Color(0xFF244235),
+        Color(0xFF397018), Color(0xFF087A70), Color(0xFF6A62A0),
+        Color(0xFF182A21), Color(0xFFF0F5EC), Color(0xFF4D6254), Color(0xFFB9C8BC), Color(0xFFC0D0C3), Color(0xFF385344),
     ),
     RoseGlass(
         "Gül cam", Color(0xFFB4518D), false, true,
-        Color(0xFFF0DCE8), Color(0xFF21151E), Color(0xFFFFF5FA), Color(0xFF2C1D29), Color(0xFFFFFFFF), Color(0xFF3A2735),
-        Color(0xFFA63D7D), Color(0xFF6E6BAA), Color(0xFF438C51),
-        Color(0xFF281822), Color(0xFFFFF3F9), Color(0xFF75616C), Color(0xFFD7C4D1), Color(0xFFE5D7DF), Color(0xFF58404E),
+        Color(0xFFF7E9E7), Color(0xFF2B191A), Color(0xFFFFF8F4), Color(0xFF392322), Color(0xFFF2E4E0), Color(0xFF49302E),
+        Color(0xFFAD3D56), Color(0xFF725B9A), Color(0xFF277A70),
+        Color(0xFF302120), Color(0xFFFFF2EC), Color(0xFF6B514D), Color(0xFFD2BCB6), Color(0xFFE3CBC4), Color(0xFF634440),
     ),
     VioletGlass(
         "Mor cam", Color(0xFF7556AA), false, true,
-        Color(0xFFE2DCF0), Color(0xFF191522), Color(0xFFF8F5FF), Color(0xFF241E31), Color(0xFFFFFFFF), Color(0xFF322940),
-        Color(0xFF68459E), Color(0xFF437F79), Color(0xFFE65B9F),
-        Color(0xFF211A2A), Color(0xFFF4EEFF), Color(0xFF6A6275), Color(0xFFC9BEDA), Color(0xFFDDD7E7), Color(0xFF4B405F),
+        Color(0xFFE6E1F1), Color(0xFF251F35), Color(0xFFF7F5FC), Color(0xFF302A43), Color(0xFFE9E4F4), Color(0xFF3A3450),
+        Color(0xFF634D9A), Color(0xFF16766F), Color(0xFFAB476E),
+        Color(0xFF252137), Color(0xFFF3F0FB), Color(0xFF5E586F), Color(0xFFC0B9D1), Color(0xFFD1CBE0), Color(0xFF48405F),
     ),
     EnergyGlass(
         "Enerji camı", Color(0xFF176B3B), false, true,
-        Color(0xFFF0F8F1), Color(0xFF0A1810), Color(0xFFFBFFFC), Color(0xFF112219), Color(0xFFE8F3EA), Color(0xFF193224),
-        Color(0xFF176B3B), Color(0xFF0B6963), Color(0xFFD98932),
-        Color(0xFF173425), Color(0xFFE9F4E9), Color(0xFF4B6253), Color(0xFFB6CBB8), Color(0xFFB8CDBB), Color(0xFF375240),
+        Color(0xFFE8F1E7), Color(0xFF0D2119), Color(0xFFF5F9F1), Color(0xFF142D22), Color(0xFFE5EFE2), Color(0xFF1D392A),
+        Color(0xFF397018), Color(0xFF087A70), Color(0xFF9A690F),
+        Color(0xFF17291F), Color(0xFFEAF4E8), Color(0xFF4B6253), Color(0xFFB7CBBB), Color(0xFFB9CEBE), Color(0xFF365240),
     );
 
     fun colorScheme(darkMode: Boolean = isDark, accentOverride: Color? = null): ColorScheme {
@@ -132,8 +158,8 @@ enum class ThemePreset(
         // nested surfaces reduces text clarity and produces uneven tone bands.
         // The glass palette keeps its glass character in the palette preview,
         // outlines and restrained tint instead of fogging text-bearing cards.
-        val surface = if (isGlass) tintedSurface.copy(alpha = .97f) else tintedSurface
-        val elevated = if (isGlass) tintedElevated.copy(alpha = .94f) else tintedElevated
+        val surface = if (isGlass) tintedSurface.copy(alpha = if (darkMode) .94f else .93f) else tintedSurface
+        val elevated = if (isGlass) tintedElevated.copy(alpha = if (darkMode) .91f else .89f) else tintedElevated
         val renderedSurface = if (surface.alpha < 1f) blend(background, surface, surface.alpha) else surface
         // Light glass palettes are also selectable in dark mode. Their original
         // dark teal/purple accents disappear against a dark canvas, so lift only
@@ -277,7 +303,12 @@ fun VoltaviaTheme(
         // the system scale intact when the app preference is Standard.
         LocalDensity provides Density(density.density, combineFontScales(density.fontScale, safeTextScale)),
     ) {
-        MaterialTheme(colorScheme = preset.colorScheme(darkMode, accentOverride), content = content)
+        MaterialTheme(
+            colorScheme = preset.colorScheme(darkMode, accentOverride),
+            typography = VoltaviaTypography,
+            shapes = VoltaviaShapes,
+            content = content,
+        )
     }
 }
 
@@ -291,7 +322,7 @@ fun VoltaviaCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     containerColor: Color = MaterialTheme.colorScheme.surface,
-    shape: Shape = RoundedCornerShape(22.dp),
+    shape: Shape = RoundedCornerShape(24.dp),
     preserveContainerAlpha: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -302,13 +333,13 @@ fun VoltaviaCard(
         containerColor = cardContainerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
     )
-    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .38f))
+    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .46f))
     val elevation = CardDefaults.cardElevation(
-        defaultElevation = 3.dp,
-        pressedElevation = 1.dp,
-        focusedElevation = 4.dp,
-        hoveredElevation = 4.dp,
-        draggedElevation = 6.dp,
+        defaultElevation = 4.dp,
+        pressedElevation = 2.dp,
+        focusedElevation = 5.dp,
+        hoveredElevation = 5.dp,
+        draggedElevation = 7.dp,
         disabledElevation = 1.dp,
     )
 
@@ -390,11 +421,11 @@ private fun ThemePresetCard(
                 append(if (selected) " · seçili" else " · temayı uygula")
             }
         },
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(24.dp),
         color = colors.surface,
         contentColor = colors.onSurface,
         border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) colors.primary else colors.outline.copy(alpha = .72f)),
-        shadowElevation = if (selected) 4.dp else 1.dp,
+        shadowElevation = if (selected) 5.dp else 2.dp,
     ) {
         Column(
             Modifier.padding(10.dp),

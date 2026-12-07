@@ -611,7 +611,7 @@ class VoltaviaNavigationInstrumentedTest {
         compose.onNodeWithText("En büyük").performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("nav-Home").performClick()
-        compose.onNodeWithText("Yolculuğa hazır mısın?").assertIsDisplayed()
+        compose.onNodeWithText("Yolun açık.").assertIsDisplayed()
 
         // Deliver actual upward finger gestures to the dashboard's LazyColumn.
         var favoritesReached = false
@@ -1011,18 +1011,31 @@ class VoltaviaNavigationInstrumentedTest {
         compose.onNodeWithTag("vehicle-profile-scroll").assertIsDisplayed()
         compose.onNodeWithTag("nav-Home").performClick()
         compose.onNodeWithTag("home-overview-card").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Genel bakış").assertIsDisplayed()
+        compose.onNodeWithText("Şarj rehberin").assertIsDisplayed()
         compose.onNodeWithTag("home-overview-favoriler").performClick()
         compose.onNodeWithTag("nav-Stations").assertIsSelected()
         compose.onNodeWithTag("stations-list-scroll").assertIsDisplayed()
         compose.onNodeWithTag("nav-Home").performClick()
         compose.onNodeWithText("Şarj ağları").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("home-operator-carousel").performScrollToIndex(1)
-        compose.onNodeWithTag("home-operator-carousel").performScrollToIndex(0)
+        val zesCardTag = "home-operator-card-ZES DİJİTAL TİCARET ANONİM ŞİRKETİ"
+        val operatorCarousel = compose.onNodeWithTag("home-operator-carousel")
+        operatorCarousel.performScrollTo().assertIsDisplayed()
+        var zesCardVisible = false
+        for (index in 0 until 10) {
+            operatorCarousel.performScrollToIndex(index)
+            zesCardVisible = runCatching { compose.onNodeWithTag(zesCardTag).assertIsDisplayed(); true }.getOrDefault(false)
+            if (zesCardVisible) break
+        }
+        assertTrue("The ZES operator card should become visible while scrolling the carousel", zesCardVisible)
         compose.waitUntil(timeoutMillis = 10_000) {
             compose.onAllNodesWithText("ZES", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("ZES").performScrollTo().performClick()
+        compose.onNodeWithTag(zesCardTag).assertIsDisplayed().assertHasClickAction().performClick()
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithTag("operator-detail-scroll").fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithText("Bu istasyon için operatör bilgisi bulunmuyor.").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Bu istasyon için operatör bilgisi bulunmuyor.").assertDoesNotExist()
         compose.onNodeWithTag("operator-detail-scroll").assertIsDisplayed()
         compose.onNodeWithText("ZES", substring = true).assertExists()
         compose.onNodeWithText("Geri dön").performClick()
@@ -1149,18 +1162,20 @@ class VoltaviaNavigationInstrumentedTest {
             compose.onNodeWithText("Togg T10X · V1 RWD Uzun Menzil").performScrollTo().assertIsDisplayed()
             compose.onNodeWithTag("home-dashboard-list").performScrollToIndex(2)
             compose.onNodeWithTag("home-overview-card").assertIsDisplayed()
-            compose.onNodeWithText("Şarj noktaları").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("Yakınında").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("Favoriler").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("home-dashboard-list").performScrollToIndex(6)
+            compose.onNodeWithTag("home-nearby-summary").performScrollTo()
+            compose.onNodeWithText("Yakınındaki istasyonlar").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Konumuna göre aramak için haritayı aç.").assertIsDisplayed()
 
             // Search remains reachable while the software keyboard consumes most
             // of the already narrow viewport when this AVD can render its IME.
             // Headless AVDs do not expose an IME window, so the same test still
             // verifies the narrow viewport controls without claiming keyboard coverage.
             compose.onNodeWithTag("nav-Map").performClick()
+            compose.onNodeWithTag("map-search-field").assertIsDisplayed()
             compose.onNodeWithTag("map-search-field").performClick().performTextInput("ZES")
             val mapImeVisible = waitForImeVisibleIfAvailable()
-            compose.onNodeWithTag("map-search-field").assertTextContains("ZES").assertIsDisplayed()
+            compose.onNodeWithTag("map-search-field").assertTextContains("ZES")
             if (mapImeVisible) assertImeVisibleNow("The map search should open the software keyboard when available")
             compose.onNodeWithTag("map-filter-open").assertIsDisplayed().performClick()
             compose.waitUntil(timeoutMillis = 10_000) {

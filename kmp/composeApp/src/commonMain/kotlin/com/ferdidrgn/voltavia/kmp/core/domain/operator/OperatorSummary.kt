@@ -49,6 +49,10 @@ private val UNKNOWN_OPERATORS = setOf(
     "unknown operator",
     "işletmeci kaydı yok",
     "işletmeci bilinmiyor",
+    // This is the exact fallback emitted by the EPDK catalog parser. Its
+    // capital dotted I is normalized to plain `i` by normalizeOperatorIdentity.
+    "isletmeci bilgisi yok",
+    "işletmeci bilgisi yok",
     "firma belirtilmemiş",
     "not listed",
     "-",
