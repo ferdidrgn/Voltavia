@@ -14,7 +14,7 @@ The maintained Voltavia EV charging mobile client. It uses Compose Multiplatform
 - A calm, light Material 3 home dashboard opens first with vehicle/battery summary, clear map and route actions, saved-station count, and an explicitly labeled sample station
 - Separate map-first discovery screen with city/operator/station search, quick filters, vehicle range summary, and a selected-station preview
 - Searchable list and details for the checked-in public EPDK station snapshot, connector/power filters where source fields exist, favorites, and transparent route planning
-- First-run appearance: light Glass palette; Harbor green, Rose, Violet, Amber, Rose Glass, and Violet Glass remain selectable
+- First-run appearance: light EnergyGlass palette with mint surfaces, deep green primary actions, and high-contrast button text. Harbor, Glass, Rose, Violet, Amber, Rose Glass, and Violet Glass remain selectable. Existing saved palette and dark-mode choices are preserved.
 - Independent light/dark mode, custom HEX accent color, and persisted theme/favorite/vehicle settings with KMP DataStore Preferences
 - Searchable starter EV catalogue with variant selection; the selected vehicle appears on Home and Profile and is used by the route estimate
 - Vehicle consumption/reserve estimates and transparent energy calculation for a user-entered distance

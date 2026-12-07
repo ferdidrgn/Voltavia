@@ -2,6 +2,14 @@
 
 Updated 24 November 2026. This note separates observed behavior, repository claims, and product decisions. It is a design input, not a claim that Voltavia currently offers live charging.
 
+## REA static inspection: dated Voltavia APK artifact (6 December 2026)
+
+- Target: `kmp/build/Voltavia-debug-2026-12-06.apk`, 64,098,326 bytes, SHA-256 `965bcc590057b8ec5e7105fc6ea8380ae5e8903e2ae6ca6572515a7c7b8c4a61`. REA archive inventory evidence: `ev_275205c4a64109ce707ef289ca799323202c5beed29accae1d690c837c3b0b82`; complete central-directory inventory covered 789 entries and reported no integrity contradictions.
+- REA Flutter build identification: `flutter_detected=false`, complete coverage, evidence `ev_af4cf00540d65374c4f381f48ea782cac48002626c79568a66a5dc071e4db239`; no `lib/*/libapp.so` Flutter AOT payload was present. This dated artifact is not the installed legacy Flutter app and cannot establish Flutter screen behavior.
+- The inspection was static and read-only. It does not establish runtime behavior, and the archive inventory alone does not prove which source revision produced the APK. The current KMP debug APK is a separate artifact; the latest rebuilt APK after cache and map-card updates is 63,965,941 bytes with SHA-256 `d2668712f437a581b46061c75118333e433ce83e48769dc5ec6587e7278dac12`.
+- Reverse-engineering the Flutter UI remains unverified because no Flutter APK was available in this workspace/REA target. The committed Dart source review above remains the available behavior reference; no claim is made that the installed app or its binary was examined.
+- **Current catalog-cache behavior:** successful EPDK response bodies are now cached as bounded files in Android app cache and iOS `NSCachesDirectory`, written through a temporary file and atomic replace. On process start they are decoded and checked against the packaged catalog's completeness floor before use. The packaged snapshot remains the fallback; availability and tariff remain unknown because EPDK does not provide them. Android/Wasm builds were verified in this workspace; iOS linking and a forced Android process-death test have not been run here.
+
 ## REA controlled replay: sarj.dev
 
 - Target: [sarj.dev](https://www.sarj.dev/), controlled headless Chromium replay via REA; evidence `ev_9ad0529eb849473dcb83b6dba092ba49b80f2c001833bbdf25df927e92591b47`.

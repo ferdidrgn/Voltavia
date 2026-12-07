@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.update
 
 data class StationDiscoveryState(
     val query: String = "",
+    val operatorName: String? = null,
     val filter: String = "Tümü",
     val connector: String? = null,
     val radiusKm: Double? = null,
@@ -19,6 +20,7 @@ data class StationDiscoveryState(
 /** User intents for the shared map/list discovery feature. */
 sealed interface StationDiscoveryAction {
     data class QueryChanged(val value: String) : StationDiscoveryAction
+    data class OperatorSelected(val value: String?) : StationDiscoveryAction
     data class FilterSelected(val value: String) : StationDiscoveryAction
     data class ConnectorSelected(val value: String?) : StationDiscoveryAction
     data class RadiusSelected(val value: Double?) : StationDiscoveryAction
@@ -27,11 +29,13 @@ sealed interface StationDiscoveryAction {
     data class FavoritesChanged(val values: Set<String>) : StationDiscoveryAction
     data class PreferencesRestored(
         val filter: String,
+        val operatorName: String? = null,
         val connector: String?,
         val city: String?,
         val district: String?,
         val sortMode: String,
         val favoriteIds: Set<String>,
+        val radiusKm: Double? = null,
     ) : StationDiscoveryAction
 }
 
@@ -41,6 +45,7 @@ fun reduceStationDiscoveryState(
     action: StationDiscoveryAction,
 ): StationDiscoveryState = when (action) {
     is StationDiscoveryAction.QueryChanged -> state.copy(query = action.value)
+    is StationDiscoveryAction.OperatorSelected -> state.copy(operatorName = action.value?.takeIf(String::isNotBlank))
     is StationDiscoveryAction.FilterSelected -> state.copy(filter = action.value)
     is StationDiscoveryAction.ConnectorSelected -> state.copy(connector = action.value)
     is StationDiscoveryAction.RadiusSelected -> state.copy(radiusKm = action.value)
@@ -52,11 +57,13 @@ fun reduceStationDiscoveryState(
     is StationDiscoveryAction.FavoritesChanged -> state.copy(favoriteIds = action.values)
     is StationDiscoveryAction.PreferencesRestored -> state.copy(
         filter = action.filter,
+        operatorName = action.operatorName?.trim()?.takeIf(String::isNotEmpty),
         connector = action.connector,
         city = action.city,
         district = action.district.takeIf { action.city != null },
         sortMode = action.sortMode,
         favoriteIds = action.favoriteIds,
+        radiusKm = action.radiusKm?.takeIf { it.isFinite() && it in 1.0..30.0 },
     )
 }
 

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -21,8 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -41,6 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -52,11 +53,15 @@ import com.ferdidrgn.voltavia.kmp.core.model.AvailabilityStatus
 import com.ferdidrgn.voltavia.kmp.core.model.ChargingStation
 import com.ferdidrgn.voltavia.kmp.core.model.NearbyCommunityNotice
 import com.ferdidrgn.voltavia.kmp.core.model.NoticeTone
+import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaCard
 import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaIcon
 import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaIconKind
 import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaTextField
+import com.ferdidrgn.voltavia.kmp.core.designsystem.CatalogRetryAction
+import com.ferdidrgn.voltavia.kmp.core.domain.operator.isKnownOperatorName
+import com.ferdidrgn.voltavia.kmp.core.domain.operator.summarizeOperators
 
-private val stationFilters = listOf("Tümü", "Hızlı şarj", "Araç uyumlu", "Uygun", "Favoriler")
+private val stationFilters = listOf("Tümü", "Hızlı şarj", "Güç ≥ 100 kW", "Güç ≥ 150 kW", "Araç uyumlu", "Uygun", "Favoriler")
 
 @Composable
 fun StationsScreen(
@@ -67,6 +72,7 @@ fun StationsScreen(
     nearbyStationCount: Int,
     query: String,
     selectedFilter: String,
+    selectedOperator: String?,
     vehicleConnector: String,
     selectedConnector: String?,
     selectedRadiusKm: Double?,
@@ -77,6 +83,8 @@ fun StationsScreen(
     sortMode: String,
     isDemoCatalog: Boolean,
     catalogNotice: String?,
+    catalogRefreshWarning: String? = null,
+    catalogRefreshRetryAfterEpochMillis: Long? = null,
     availabilityFilterEnabled: Boolean,
     catalogLoading: Boolean,
     catalogLoadFailed: Boolean,
@@ -86,14 +94,32 @@ fun StationsScreen(
     favoriteIds: Set<String>,
     onQueryChange: (String) -> Unit,
     onFilterChange: (String) -> Unit,
+    onOperatorChange: (String?) -> Unit,
     onConnectorChange: (String?) -> Unit,
     onRadiusChange: (Double?) -> Unit,
     onRegionChange: (city: String?, district: String?) -> Unit,
     onSortChange: (String) -> Unit,
     onStationClick: (ChargingStation) -> Unit,
+    onOpenOperator: (String) -> Unit,
     onToggleFavorite: (ChargingStation) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val hasPowerData = remember(regionStations) { regionStations.any { it.powerKw != null } }
+    val connectorOptions = remember(regionStations) {
+        regionStations.flatMap { it.connectors }
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .distinct()
+            .sortedBy(String::lowercase)
+    }
+    val connectorFilterOptions: List<String?> = buildList {
+        add(null)
+        connectorOptions.forEach(::add)
+        selectedConnector?.takeIf { it !in connectorOptions }?.let(::add)
+    }
+    val operatorOptions = remember(regionStations) {
+        summarizeOperators(regionStations, limit = regionStations.size).map { it.name }
+    }
     val searchFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
     var showRegionDialog by remember { mutableStateOf(false) }
@@ -123,8 +149,13 @@ fun StationsScreen(
             },
         )
     }
-    Column(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 20.dp)) {
-        Spacer(Modifier.height(18.dp))
+    LazyColumn(
+        modifier = modifier.fillMaxSize().imePadding().windowInsetsPadding(WindowInsets.statusBars).testTag("stations-list-scroll"),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      item(key = "stations-filters", contentType = "stations-filters") {
+        Column {
         Text("İstasyonlar", color = MaterialTheme.colorScheme.onSurface, fontSize = 27.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(4.dp))
         Text("Aracına uyan şarj noktalarını keşfet.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
@@ -150,12 +181,21 @@ fun StationsScreen(
         if (isDemoCatalog || catalogNotice != null) {
             Spacer(Modifier.height(10.dp))
             Surface(color = MaterialTheme.colorScheme.secondary.copy(alpha = .12f), shape = RoundedCornerShape(14.dp)) {
-                Text(
-                    catalogNotice ?: "Örnek katalog · canlı istasyon ve uygunluk verisi bağlı değil",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                )
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        catalogNotice ?: "Örnek katalog · canlı istasyon ve uygunluk verisi bağlı değil",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (!isDemoCatalog && !catalogRefreshWarning.isNullOrBlank()) {
+                        CatalogRetryAction(catalogRefreshRetryAfterEpochMillis, onRetryCatalog)
+                    }
+                }
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -172,10 +212,21 @@ fun StationsScreen(
                 FilterChip(
                     selected = selectedFilter == filter,
                     onClick = { onFilterChange(filter) },
-                    enabled = filter != "Uygun" || availabilityFilterEnabled,
+                    enabled = when (filter) {
+                        "Hızlı şarj", "Güç ≥ 100 kW", "Güç ≥ 150 kW" -> hasPowerData
+                        "Uygun" -> availabilityFilterEnabled
+                        else -> true
+                    },
                     label = { Text(filter) },
                 )
             }
+        }
+        if (!hasPowerData && !catalogLoading && !catalogLoadFailed) {
+            Text(
+                "Bu katalog güç değerlerini paylaşmıyor; güç filtreleri kullanılamıyor.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+            )
         }
         Spacer(Modifier.height(4.dp))
         FilterChip(
@@ -234,14 +285,43 @@ fun StationsScreen(
         }
         Spacer(Modifier.height(4.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val connectorOptions = listOf(null, "CCS2", "Type 2", "CHAdeMO", "GB/T")
-            connectorOptions.forEach { connector ->
+            connectorFilterOptions.forEach { connector ->
                 FilterChip(
                     selected = selectedConnector == connector,
-                    onClick = { onConnectorChange(connector) },
+                    enabled = connector == null || connector in connectorOptions || connector == selectedConnector,
+                    onClick = { onConnectorChange(if (selectedConnector == connector) null else connector) },
                     label = { Text(connector ?: "Tüm soketler") },
                 )
             }
+        }
+        if (operatorOptions.isNotEmpty()) {
+            Text("İşletmeci", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag("stations-operator-filters"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = selectedOperator == null,
+                    onClick = { onOperatorChange(null) },
+                    label = { Text("Tüm firmalar") },
+                    modifier = Modifier.testTag("stations-operator-all"),
+                )
+                operatorOptions.forEachIndexed { index, operator ->
+                    FilterChip(
+                        selected = selectedOperator.equals(operator, ignoreCase = true),
+                        onClick = { onOperatorChange(if (selectedOperator.equals(operator, ignoreCase = true)) null else operator) },
+                        label = { Text(operator, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier.testTag("stations-operator-$index"),
+                    )
+                }
+            }
+        }
+        if (connectorOptions.isEmpty()) {
+            Text(
+                "Bu katalogda soket türü bilgisi yok; soket filtresi kullanılamıyor.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+            )
         }
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -249,42 +329,40 @@ fun StationsScreen(
             Text(if (isDemoCatalog) "Demo katalog" else "EPDK · statik", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         }
         Spacer(Modifier.height(8.dp))
+      }
+      }
         if (catalogLoading) {
-            Column(Modifier.fillMaxWidth().weight(1f).padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            item(key = "stations-loading", contentType = "stations-state") { Column(Modifier.fillMaxWidth().padding(vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 CircularProgressIndicator()
                 Spacer(Modifier.height(12.dp))
                 Text("İstasyon kataloğu yükleniyor…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            } }
         } else if (catalogLoadFailed) {
-            Column(Modifier.fillMaxWidth().weight(1f).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            item(key = "stations-error", contentType = "stations-state") { Column(Modifier.fillMaxWidth().padding(vertical = 30.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Text("İstasyon kataloğu açılamadı", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
                 Text("Paket içindeki istasyon verisi okunamadı.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = onRetryCatalog) { Text("Yeniden dene") }
-            }
+            } }
         } else if (stations.isEmpty()) {
-            EmptyStationsState(query = query, onClear = {
+            item(key = "stations-empty", contentType = "stations-state") { EmptyStationsState(query = query, onClear = {
                 onQueryChange("")
                 onFilterChange("Tümü")
                 onConnectorChange(null)
+                onOperatorChange(null)
                 onRadiusChange(null)
                 onRegionChange(null, null)
-            })
+            }) }
         } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 20.dp),
-            ) {
-                items(stations, key = { it.id }) { station ->
+                items(stations, key = { it.id }, contentType = { "station-row" }) { station ->
                     StationListCard(
                         station = station,
                         isFavorite = station.id in favoriteIds,
                         onClick = { onStationClick(station) },
+                        onOpenOperator = { onOpenOperator(station.operatorName) },
                         onToggleFavorite = { onToggleFavorite(station) },
                     )
                 }
-            }
         }
     }
 }
@@ -374,10 +452,11 @@ private fun RegionFilterDialog(
 }
 
 @Composable
-private fun StationListCard(
+internal fun StationListCard(
     station: ChargingStation,
     isFavorite: Boolean,
     onClick: () -> Unit,
+    onOpenOperator: () -> Unit,
     onToggleFavorite: () -> Unit,
 ) {
     val availabilityLabel = when (station.availability) {
@@ -386,16 +465,15 @@ private fun StationListCard(
         AvailabilityStatus.Offline -> "hizmet dışı"
         AvailabilityStatus.Unknown -> "durum bilinmiyor"
     }
-    Card(
+    val operatorBrand = station.operatorName.trim().split(Regex("\\s+")).firstOrNull().orEmpty()
+    VoltaviaCard(
         onClick = onClick,
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .45f)),
         modifier = Modifier.fillMaxWidth().semantics {
             val powerLabel = station.powerKw?.let { "${it.toInt()} kilovat" } ?: "güç bilgisi yok"
             val connectorLabel = station.connectors.takeIf { it.isNotEmpty() }?.joinToString() ?: "soket bilgisi yok"
-            contentDescription = "${station.name}, $powerLabel, $connectorLabel, $availabilityLabel"
-        },
+            contentDescription = "${station.name}, işletmeci ${station.operatorName}, $powerLabel, $connectorLabel, $availabilityLabel"
+        }.testTag("station-list-card"),
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -405,7 +483,25 @@ private fun StationListCard(
                 ) { VoltaviaIcon(VoltaviaIconKind.Bolt, MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp), size = 20.dp) }
                 Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)) {
                     Text(station.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(station.operatorName, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (isKnownOperatorName(station.operatorName)) {
+                        TextButton(
+                            onClick = onOpenOperator,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                            modifier = Modifier.semantics {
+                                contentDescription = "İşletmeci: ${station.operatorName}"
+                            },
+                        ) {
+                            Text(operatorBrand, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    } else {
+                        Text(
+                            "İşletmeci bilgisi yok",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            modifier = Modifier.testTag("station-operator-unavailable"),
+                        )
+                    }
                 }
                 TextButton(
                     onClick = onToggleFavorite,
@@ -413,7 +509,7 @@ private fun StationListCard(
                 ) {
                     VoltaviaIcon(
                         if (isFavorite) VoltaviaIconKind.FavoriteSelected else VoltaviaIconKind.Favorite,
-                        MaterialTheme.colorScheme.primary,
+                        if (isFavorite) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -421,31 +517,43 @@ private fun StationListCard(
             Text(station.address, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(12.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                StationTag(station.powerKw?.let { "${it.toInt()} kW" } ?: "Güç bilinmiyor")
-                station.connectors.take(2).forEach { StationTag(it) }
+                StationTag(station.powerKw?.let { "${it.toInt()} kW" } ?: "Güç bilinmiyor", accent = MaterialTheme.colorScheme.primary)
+                station.connectors.take(2).forEach { StationTag(it, accent = MaterialTheme.colorScheme.secondary) }
                 StatusTag(station.availability)
             }
             Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        station.pricePerKwh?.let { "₺${it} / kWh" } ?: "Tarife bilgisi yok",
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp,
-                    )
-                    Text("${station.sourceLabel} · ${station.updatedAtLabel}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                Text("Detaylar  ›", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            Column {
+                Text(
+                    station.pricePerKwh?.let { "₺${it} / kWh" } ?: "Tarife bilgisi yok",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    "${station.sourceLabel} · ${station.updatedAtLabel}",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "Ayrıntıları aç  ›",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 5.dp),
+                )
             }
         }
     }
 }
 
 @Composable
-internal fun StationTag(label: String) {
-    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(9.dp)) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
+internal fun StationTag(label: String, accent: Color? = null) {
+    val colors = MaterialTheme.colorScheme
+    Surface(color = accent?.copy(alpha = .13f) ?: colors.surfaceVariant, shape = RoundedCornerShape(9.dp)) {
+        Text(label, color = accent ?: colors.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
     }
 }
 

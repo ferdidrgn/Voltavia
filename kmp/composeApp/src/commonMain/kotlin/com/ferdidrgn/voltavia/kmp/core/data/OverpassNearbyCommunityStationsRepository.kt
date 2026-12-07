@@ -79,7 +79,7 @@ class OverpassNearbyCommunityStationsRepository(
         val tags = root["osm3s"]?.jsonObject?.get("timestamp_osm_base")?.jsonPrimitive?.content
         val elements = root["elements"]?.jsonArray.orEmpty()
         var skipped = 0
-        val stations = elements.mapNotNull { element ->
+        val parsedStations = elements.mapNotNull { element ->
             try {
                 val obj = element.jsonObject
                 val type = obj["type"]?.jsonPrimitive?.content ?: return@mapNotNull null
@@ -111,7 +111,7 @@ class OverpassNearbyCommunityStationsRepository(
                 ChargingStation(
                     id = "osm:$type:$id",
                     name = sourceTags["name"]?.textOrNull()?.takeIf(String::isNotBlank) ?: "Topluluk şarj noktası",
-                    operatorName = sourceTags["operator"]?.textOrNull()?.takeIf(String::isNotBlank) ?: "İşletmeci kaydı yok",
+                    operatorName = preferredOsmOperatorName(sourceTags) ?: "İşletmeci kaydı yok",
                     address = streetAddress,
                     distanceKm = null,
                     city = sourceTags["addr:city"]?.textOrNull(),
@@ -134,8 +134,19 @@ class OverpassNearbyCommunityStationsRepository(
                 null
             }
         }
-        return NearbyCommunityStations(stations, tags, duplicateCount = 0, skippedRecordCount = skipped)
+        val stations = parsedStations.distinctBy(ChargingStation::id)
+        return NearbyCommunityStations(
+            stations = stations,
+            sourceTimestamp = tags,
+            duplicateCount = parsedStations.size - stations.size,
+            skippedRecordCount = skipped,
+        )
     }
+
+/** Preserve useful company discovery when OSM has a brand/network tag but no explicit operator tag. */
+internal fun preferredOsmOperatorName(tags: JsonObject): String? =
+    listOf("operator", "brand", "network")
+        .firstNotNullOfOrNull { key -> tags[key]?.jsonPrimitive?.content?.trim()?.takeIf(String::isNotEmpty) }
 
     private fun connectorTypes(tags: JsonObject): List<String> = buildList {
         val definitions = listOf(

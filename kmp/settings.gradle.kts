@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "VoltaviaKmp"
 include(":composeApp")
+include(":macrobenchmark")

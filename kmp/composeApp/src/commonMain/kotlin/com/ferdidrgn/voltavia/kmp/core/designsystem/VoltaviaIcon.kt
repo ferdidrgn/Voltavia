@@ -13,7 +13,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-enum class VoltaviaIconKind { Home, MapPin, MyLocation, Bolt, Route, Car, Profile, Search, Close, Sun, ChevronRight, Back, Favorite, FavoriteSelected }
+enum class VoltaviaIconKind { Home, MapPin, MyLocation, Bolt, Route, Car, Profile, Search, Filter, Close, Sun, Refresh, ChevronRight, Back, Fullscreen, Favorite, FavoriteSelected }
 
 /** Small platform-independent outline icons for shared Android and Wasm UI. */
 @Composable
@@ -62,10 +62,25 @@ fun VoltaviaIcon(
             }
             VoltaviaIconKind.Profile -> { circle(12f,8f,4f); path { moveTo(4f*u,21f*u); cubicTo(4.5f*u,16f*u,8f*u,14f*u,12f*u,14f*u); cubicTo(16f*u,14f*u,19.5f*u,16f*u,20f*u,21f*u) } }
             VoltaviaIconKind.Search -> { circle(10.5f,10.5f,6.5f); line(15.3f,15.3f,21f,21f) }
+            VoltaviaIconKind.Filter -> {
+                line(4f,6f,20f,6f); circle(9f,6f,1.9f)
+                line(4f,12f,20f,12f); circle(15f,12f,1.9f)
+                line(4f,18f,20f,18f); circle(11f,18f,1.9f)
+            }
             VoltaviaIconKind.Close -> { line(6f,6f,18f,18f); line(18f,6f,6f,18f) }
             VoltaviaIconKind.Sun -> { circle(12f,12f,4f); line(12f,1.8f,12f,4f); line(12f,20f,12f,22.2f); line(1.8f,12f,4f,12f); line(20f,12f,22.2f,12f); line(4.8f,4.8f,6.4f,6.4f); line(17.6f,17.6f,19.2f,19.2f); line(19.2f,4.8f,17.6f,6.4f); line(6.4f,17.6f,4.8f,19.2f) }
+            VoltaviaIconKind.Refresh -> {
+                path { moveTo(20f*u,7f*u); lineTo(20f*u,3f*u); lineTo(16f*u,3f*u) }
+                path { moveTo(19.1f*u,10f*u); cubicTo(18.2f*u,6.4f*u,15f*u,4f*u,11.5f*u,4f*u); cubicTo(7.1f*u,4f*u,4f*u,7.4f*u,4f*u,12f*u); cubicTo(4f*u,16.6f*u,7.4f*u,20f*u,12f*u,20f*u); cubicTo(15.2f*u,20f*u,17.6f*u,18.2f*u,19f*u,15.5f*u) }
+            }
             VoltaviaIconKind.ChevronRight -> { line(9f,5f,16f,12f); line(16f,12f,9f,19f) }
             VoltaviaIconKind.Back -> { line(19f,12f,5f,12f); line(5f,12f,11f,6f); line(5f,12f,11f,18f) }
+            VoltaviaIconKind.Fullscreen -> {
+                line(8f,3f,3f,3f); line(3f,3f,3f,8f)
+                line(16f,3f,21f,3f); line(21f,3f,21f,8f)
+                line(3f,16f,3f,21f); line(3f,21f,8f,21f)
+                line(21f,16f,21f,21f); line(21f,21f,16f,21f)
+            }
             VoltaviaIconKind.Favorite -> path { moveTo(12f*u,20f*u); cubicTo(10f*u,18f*u,3f*u,13f*u,3f*u,8f*u); cubicTo(3f*u,3f*u,9f*u,2f*u,12f*u,7f*u); cubicTo(15f*u,2f*u,21f*u,3f*u,21f*u,8f*u); cubicTo(21f*u,13f*u,14f*u,18f*u,12f*u,20f*u) }
             VoltaviaIconKind.FavoriteSelected -> {
                 val heart = Path().apply { moveTo(12f*u,20f*u); cubicTo(10f*u,18f*u,3f*u,13f*u,3f*u,8f*u); cubicTo(3f*u,3f*u,9f*u,2f*u,12f*u,7f*u); cubicTo(15f*u,2f*u,21f*u,3f*u,21f*u,8f*u); cubicTo(21f*u,13f*u,14f*u,18f*u,12f*u,20f*u); close() }

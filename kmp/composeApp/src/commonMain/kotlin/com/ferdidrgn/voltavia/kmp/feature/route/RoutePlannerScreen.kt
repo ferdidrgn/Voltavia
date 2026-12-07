@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -16,8 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -33,13 +32,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ferdidrgn.voltavia.kmp.core.model.VehicleProfile
 import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaTextField
+import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaCard
 import com.ferdidrgn.voltavia.kmp.core.domain.route.estimateRouteEnergy
 import com.ferdidrgn.voltavia.kmp.core.domain.route.DrivingRoutePlan
 import com.ferdidrgn.voltavia.kmp.core.domain.route.PlanDrivingRoute
@@ -58,6 +60,7 @@ fun RoutePlannerScreen(
     initialBatteryPercent: Int = 64,
     initialReservePercent: Int = 15,
     vehicle: VehicleProfile = VehicleProfile("Demo EV", 88, "CCS2", initialBatteryPercent, reservePercent = initialReservePercent),
+    vehicleProfileConfigured: Boolean = false,
     planDrivingRoute: PlanDrivingRoute,
     onRoutePlanChanged: (DrivingRoutePlan?) -> Unit = {},
     onOpenRouteMap: () -> Unit = {},
@@ -78,13 +81,20 @@ fun RoutePlannerScreen(
     val effectiveDistanceKm = routePlan?.distanceKm ?: distanceKm
     val distanceValid = effectiveDistanceKm != null && if (routePlan != null) effectiveDistanceKm > 0.0 else effectiveDistanceKm in 1.0..5_000.0
     val distanceInvalid = routePlan == null && distanceInput.isNotBlank() && !distanceValid
+    val samePlace = origin.trim().isNotEmpty() && origin.trim().equals(destination.trim(), ignoreCase = true)
+    val routePlacesValid = origin.trim().length in 2..120 && destination.trim().length in 2..120 && !samePlace
     val energyEstimate = if (distanceValid) estimateRouteEnergy(effectiveDistanceKm, vehicle.copy(
         currentBatteryPercent = battery.toInt(), reservePercent = reserve.toInt(),
     )) else null
     val colors = MaterialTheme.colorScheme
 
     Column(
-        modifier = modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).verticalScroll(rememberScrollState()).padding(20.dp),
+        modifier = modifier.fillMaxSize()
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .testTag("route-planner-scroll")
+            .padding(20.dp),
     ) {
         Text("Yol planı", color = colors.onSurface, fontSize = 27.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(6.dp))
@@ -93,18 +103,33 @@ fun RoutePlannerScreen(
             color = colors.onSurfaceVariant,
             fontSize = 14.sp,
         )
+        if (!vehicleProfileConfigured) {
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                color = colors.tertiaryContainer,
+                contentColor = colors.onTertiaryContainer,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().testTag("route-sample-vehicle-notice"),
+            ) {
+                Text(
+                    "Araç profili ayarlı değil. Batarya değerleri yalnızca örnektir; rotaya göre gerçek menzil veya telemetri göstermez. Hesaplamadan önce değerleri kendi aracına göre düzenle.",
+                    modifier = Modifier.padding(14.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
         Spacer(Modifier.height(20.dp))
 
-        Card(
+        VoltaviaCard(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = colors.surface),
         ) {
             Column(Modifier.padding(18.dp)) {
                 VoltaviaTextField(
                     value = origin,
                     onValueChange = { origin = it; routePlan = null; routeFailure = null; onRoutePlanChanged(null); planRequested = false },
                     label = "Başlangıç adı · sonuç etiketi",
+                    fieldModifier = Modifier.testTag("route-origin-input"),
                     enabled = !routeLoading,
                 )
                 Spacer(Modifier.height(10.dp))
@@ -112,7 +137,10 @@ fun RoutePlannerScreen(
                     value = destination,
                     onValueChange = { destination = it; routePlan = null; routeFailure = null; onRoutePlanChanged(null); planRequested = false },
                     label = "Varış adı · sonuç etiketi",
+                    fieldModifier = Modifier.testTag("route-destination-input"),
                     enabled = !routeLoading,
+                    isError = samePlace,
+                    supportingText = if (samePlace) "Başlangıç ve varış farklı yerler olmalı." else null,
                 )
                 if (supportsOnlineRoutePlanning) {
                     Spacer(Modifier.height(8.dp))
@@ -133,9 +161,10 @@ fun RoutePlannerScreen(
                 }
                 Slider(
                     value = battery,
-                    onValueChange = { battery = it; planRequested = false },
+                    onValueChange = { battery = it },
                     valueRange = 0f..100f,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag("route-departure-battery-slider")
+                        .semantics { contentDescription = "Yola çıkış bataryası" },
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Varışta korunacak rezerv", color = colors.onSurface, modifier = Modifier.weight(1f))
@@ -143,9 +172,10 @@ fun RoutePlannerScreen(
                 }
                 Slider(
                     value = reserve,
-                    onValueChange = { reserve = it; planRequested = false },
+                    onValueChange = { reserve = it },
                     valueRange = 5f..40f,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag("route-arrival-reserve-slider")
+                        .semantics { contentDescription = "Varışta korunacak rezerv" },
                 )
                 Spacer(Modifier.height(8.dp))
                 VoltaviaTextField(
@@ -158,6 +188,7 @@ fun RoutePlannerScreen(
                         planRequested = false
                     },
                     label = "Yol mesafesi (km)",
+                    fieldModifier = Modifier.testTag("route-distance-input"),
                     isError = distanceInvalid,
                     enabled = !routeLoading,
                     supportingText = when {
@@ -183,7 +214,7 @@ fun RoutePlannerScreen(
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                "Yaklaşık ${(energyEstimate.energyNeededKwh * 10).toInt() / 10.0} kWh gerekir · varışta yaklaşık %${energyEstimate.arrivalBatteryPercent}",
+                                "Yaklaşık ${formatEnergyKwh(energyEstimate.energyNeededKwh)} kWh gerekir · varışta yaklaşık %${energyEstimate.arrivalBatteryPercent}",
                                 color = colors.onSurfaceVariant,
                                 fontSize = 12.sp,
                             )
@@ -218,7 +249,7 @@ fun RoutePlannerScreen(
                                 }
                             }
                         },
-                        enabled = routeConsent && origin.trim().length >= 2 && destination.trim().length >= 2 && !routeLoading,
+                        enabled = routeConsent && routePlacesValid && !routeLoading,
                         modifier = Modifier.fillMaxWidth().height(50.dp),
                         shape = RoundedCornerShape(15.dp),
                     ) {
@@ -248,11 +279,11 @@ fun RoutePlannerScreen(
                         onRoutePlanChanged(null)
                         planRequested = true
                     },
-                    enabled = !routeLoading && origin.isNotBlank() && destination.isNotBlank() && distanceKm != null && distanceKm in 1.0..5_000.0,
+                    enabled = !routeLoading && distanceKm != null && distanceKm in 1.0..5_000.0,
                     modifier = Modifier.fillMaxWidth().height(50.dp),
                     shape = RoundedCornerShape(15.dp),
                 ) {
-                    Text("Elle girilen mesafeyi hesapla")
+                    Text("Mesafeyle enerji tahmini oluştur")
                 }
             }
         }
@@ -261,16 +292,16 @@ fun RoutePlannerScreen(
             Spacer(Modifier.height(18.dp))
             Text("Enerji tahmini", color = colors.onSurface, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(10.dp))
-            Card(
+            VoltaviaCard(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = colors.surfaceVariant),
+                containerColor = colors.surfaceVariant,
             ) {
                 Column(Modifier.padding(16.dp)) {
                     Text("${origin.trim()} → ${destination.trim()}", color = colors.onSurface, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "${formatDistanceKm(effectiveDistanceKm)} km ${if (routePlan != null) "yol rotası" else "kullanıcı tahmini"} · yaklaşık ${(energyEstimate.energyNeededKwh * 10).toInt() / 10.0} kWh",
+                        "${formatDistanceKm(effectiveDistanceKm)} km ${if (routePlan != null) "yol rotası" else "kullanıcı tahmini"} · yaklaşık ${formatEnergyKwh(energyEstimate.energyNeededKwh)} kWh",
                         color = colors.onSurfaceVariant,
                     )
                     routePlan?.let { route ->
@@ -285,6 +316,7 @@ fun RoutePlannerScreen(
                         else "Girilen değerlere göre rezerv hedefi karşılanmıyor; ara şarj gerekebilir.",
                         color = if (energyEstimate.reserveMet) colors.primary else colors.error,
                         fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.testTag("route-reserve-result"),
                     )
                     routePlan?.let {
                         Spacer(Modifier.height(10.dp))
@@ -334,6 +366,13 @@ private fun routeFailureMessage(failure: RoutePlanningFailure): String = when (f
 
 private fun formatDistanceKm(distanceKm: Double): String {
     val tenths = (distanceKm * 10).roundToInt()
+    val whole = tenths / 10
+    val decimal = tenths % 10
+    return if (decimal == 0) whole.toString() else "$whole,$decimal"
+}
+
+private fun formatEnergyKwh(energyKwh: Double): String {
+    val tenths = (energyKwh * 10).roundToInt()
     val whole = tenths / 10
     val decimal = tenths % 10
     return if (decimal == 0) whole.toString() else "$whole,$decimal"

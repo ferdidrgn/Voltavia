@@ -18,9 +18,11 @@ import kotlinx.serialization.json.jsonPrimitive
 /** Loads the checked-in EPDK public-station snapshot. No field is presented as live. */
 class EpdkSnapshotStationCatalogRepository : StationCatalogRepository {
     override suspend fun loadSnapshot(): StationCatalogSnapshot {
-        val stationBytes = Res.readBytes("files/stations/epdk-stations.geojson")
-        val socketBytes = Res.readBytes("files/stations/epdk-sockets.csv")
         return withContext(Dispatchers.Default) {
+            // The bundled files are multi-megabyte resources. Keep both their
+            // reads and parsing off the UI dispatcher during the first launch.
+            val stationBytes = Res.readBytes("files/stations/epdk-stations.geojson")
+            val socketBytes = Res.readBytes("files/stations/epdk-sockets.csv")
             val socketResult = parseSockets(socketBytes.decodeToString())
             val root = Json.parseToJsonElement(stationBytes.decodeToString()).jsonObject
             val featureValues = root["features"]?.jsonArray.orEmpty()

@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
@@ -20,8 +22,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -37,7 +37,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,6 +49,8 @@ import com.ferdidrgn.voltavia.kmp.core.model.VehicleProfile
 import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaIcon
 import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaIconKind
 import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaTextField
+import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaCard
+import com.ferdidrgn.voltavia.kmp.core.platform.PlatformBackHandler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -59,10 +63,12 @@ fun VehicleProfileScreen(
         currentBatteryPercent = 64,
         catalogId = "togg-t10x-long",
     ),
+    profileConfigured: Boolean = false,
     onSave: suspend (VehicleProfile) -> Unit,
     onBack: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    PlatformBackHandler(enabled = true, onBack = onBack)
     var name by rememberSaveable(initialProfile) { mutableStateOf(initialProfile.name) }
     var capacity by rememberSaveable(initialProfile) { mutableStateOf(initialProfile.batteryCapacityKwh.toFloat()) }
     var connector by rememberSaveable(initialProfile) { mutableStateOf(initialProfile.connector) }
@@ -85,7 +91,13 @@ fun VehicleProfileScreen(
     val colors = MaterialTheme.colorScheme
 
     Column(
-        modifier = modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).verticalScroll(rememberScrollState()).padding(20.dp),
+        modifier = modifier.fillMaxSize()
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .testTag("vehicle-profile-scroll")
+            .padding(20.dp),
     ) {
         TextButton(onClick = onBack) {
             VoltaviaIcon(VoltaviaIconKind.Back, colors.primary, contentDescription = "Geri")
@@ -96,19 +108,24 @@ fun VehicleProfileScreen(
         Text("Araç profilim", color = colors.onSurface, fontSize = 27.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(6.dp))
         Text(
-            "Soket uyumunu ve enerji tahminlerini aracına göre düzenle.",
+            if (profileConfigured) "Soket uyumunu ve enerji tahminlerini aracına göre düzenle."
+            else "Ekrandaki araç başlangıç örneğidir. Kendi aracını seçip bilgileri kaydet.",
             color = colors.onSurfaceVariant,
             fontSize = 14.sp,
         )
         Spacer(Modifier.height(20.dp))
 
-        Card(
+        VoltaviaCard(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = colors.surface),
         ) {
             Column(Modifier.padding(18.dp)) {
-                Text("Kayıtlı araç", color = colors.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (profileConfigured) "Kayıtlı araç" else "Örnek araç · henüz profil kaydedilmedi",
+                    color = colors.primary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
                 Spacer(Modifier.height(8.dp))
                 androidx.compose.foundation.layout.Box {
                     VoltaviaTextField(
@@ -200,7 +217,8 @@ fun VehicleProfileScreen(
                     value = capacity,
                     onValueChange = { capacity = it; saved = false },
                     valueRange = 20f..150f,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag("vehicle-capacity-slider")
+                        .semantics { contentDescription = "Batarya kapasitesi" },
                 )
                 Spacer(Modifier.height(8.dp))
                 Text("Aracın soket tipi", color = colors.onSurface, fontWeight = FontWeight.SemiBold)
@@ -223,7 +241,8 @@ fun VehicleProfileScreen(
                     value = battery,
                     onValueChange = { battery = it; saved = false },
                     valueRange = 0f..100f,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag("vehicle-current-battery-slider")
+                        .semantics { contentDescription = "Mevcut batarya" },
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -234,7 +253,8 @@ fun VehicleProfileScreen(
                     value = consumption,
                     onValueChange = { consumption = it; saved = false },
                     valueRange = 120f..350f,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag("vehicle-consumption-slider")
+                        .semantics { contentDescription = "Tahmini tüketim" },
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Korunacak batarya rezervi", color = colors.onSurface, modifier = Modifier.weight(1f))
@@ -244,7 +264,8 @@ fun VehicleProfileScreen(
                     value = reserve,
                     onValueChange = { reserve = it; saved = false },
                     valueRange = 5f..40f,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag("vehicle-reserve-slider")
+                        .semantics { contentDescription = "Korunacak batarya rezervi" },
                 )
                 Spacer(Modifier.height(8.dp))
                 Button(
@@ -279,8 +300,8 @@ fun VehicleProfileScreen(
         }
 
         Spacer(Modifier.height(14.dp))
-        Surface(
-            color = colors.surfaceVariant,
+        VoltaviaCard(
+            containerColor = colors.surfaceVariant,
             shape = RoundedCornerShape(18.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {

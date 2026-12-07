@@ -83,6 +83,7 @@ data class ChargingStation(
 
 data class StationFilters(
     val query: String = "",
+    val operatorName: String? = null,
     val city: String? = null,
     val district: String? = null,
     val connector: String? = null,

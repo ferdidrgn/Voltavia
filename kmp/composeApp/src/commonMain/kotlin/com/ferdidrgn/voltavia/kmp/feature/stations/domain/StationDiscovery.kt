@@ -3,6 +3,7 @@ package com.ferdidrgn.voltavia.kmp.feature.stations.domain
 import com.ferdidrgn.voltavia.kmp.core.model.AvailabilityStatus
 import com.ferdidrgn.voltavia.kmp.core.model.ChargingStation
 import com.ferdidrgn.voltavia.kmp.core.model.StationFilters
+import com.ferdidrgn.voltavia.kmp.core.domain.stations.normalizeConnector
 
 enum class StationSortOrder { NearestFirst, HighestPowerFirst }
 
@@ -48,9 +49,11 @@ fun discoverStations(
             (station.distanceKm != null && station.distanceKm <= filters.maximumDistanceKm)
         val statusMatches = filters.status == null || station.availability == filters.status
         val favoriteMatches = !filters.favoritesOnly || station.id in favoriteIds
+        val operatorMatches = filters.operatorName == null ||
+            normalize(station.operatorName) == normalize(filters.operatorName)
         (query.isBlank() || searchable.contains(query)) && cityMatches && districtMatches &&
             connectorMatches && compatibleMatches && powerMatches && priceMatches && distanceMatches &&
-            statusMatches && favoriteMatches
+            statusMatches && favoriteMatches && operatorMatches
     }
     return when (sortOrder) {
         StationSortOrder.NearestFirst -> filtered.sortedWith(compareBy<ChargingStation> { it.distanceKm == null }.thenBy { it.distanceKm })
@@ -67,5 +70,3 @@ fun toggleStationFavorite(favoriteIds: Set<String>, stationId: String): Set<Stri
 private fun normalize(value: String): String = value.replace('İ', 'i').lowercase()
     .replace('ı', 'i').replace('ş', 's').replace('ğ', 'g')
     .replace('ü', 'u').replace('ö', 'o').replace('ç', 'c').trim()
-
-private fun normalizeConnector(value: String): String = value.uppercase().replace(" ", "").replace("-", "")

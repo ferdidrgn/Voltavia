@@ -12,6 +12,7 @@ import com.ferdidrgn.voltavia.kmp.core.platform.currentEpochMillis
 import com.ferdidrgn.voltavia.kmp.core.platform.requestEpdkStations
 import com.ferdidrgn.voltavia.kmp.core.platform.supportsOnlineEpdkStations
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -23,64 +24,145 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-/** Queries the public EPDK registry once per app session and falls back to the packaged snapshot. */
+/** Returns the bundled catalog immediately; online EPDK updates are an explicit suspendable refresh. */
 class EpdkLiveStationCatalogRepository(
     private val snapshotRepository: StationCatalogRepository = EpdkSnapshotStationCatalogRepository(),
+    private val cache: EpdkCatalogCache = NoopEpdkCatalogCache,
     private val nowMillis: () -> Long = ::currentEpochMillis,
     private val onlineSupported: () -> Boolean = { supportsOnlineEpdkStations },
     private val request: suspend () -> EpdkStationsHttpResponse = ::requestEpdkStations,
+    private val onlineRequestTimeoutMillis: Long = ONLINE_REQUEST_TIMEOUT_MILLIS,
 ) : StationCatalogRepository {
     private val mutex = Mutex()
     private var packagedSnapshot: StationCatalogSnapshot? = null
     private var loadedSnapshot: StationCatalogSnapshot? = null
     private var lastAttemptAtMillis: Long? = null
     private var lastFailureNotice: String? = null
+    private var retryNotBeforeEpochMillis: Long? = null
 
     override suspend fun loadSnapshot(): StationCatalogSnapshot = mutex.withLock {
-        loadedSnapshot?.let { return@withLock it }
+        loadedSnapshot ?: run {
+            val packaged = packagedSnapshot ?: snapshotRepository.loadSnapshot().also { packagedSnapshot = it }
+            try {
+                val cached = cache.read() ?: return@withLock packaged.also { loadedSnapshot = it }
+                val decoded = decodeEpdkStations(cached.body, cached.fetchedAtEpochMillis)
+                require(decoded.snapshot.stations.size >= minimumExpectedCount(packaged.stations.size)) {
+                    "Yerel EPDK kataloğu kapsam korumasını geçemedi."
+                }
+                decoded.snapshot.copy(
+                    sourceLabel = "EPDK · yerel çevrimiçi katalog önbelleği",
+                    notice = buildString {
+                        append("Son başarılı EPDK sorgusunda alınan ").append(decoded.snapshot.stations.size)
+                            .append(" halka açık istasyon kaydı gösteriliyor. Kaynak yayın zamanı bilinmiyor; uygunluk ve tarife canlı değildir.")
+                        if (decoded.skippedRecords > 0) append(" ").append(decoded.skippedRecords).append(" geçersiz kayıt atlandı.")
+                    },
+                ).also {
+                    loadedSnapshot = it
+                    lastFailureNotice = null
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                lastFailureNotice = "Yerel EPDK kataloğu önbelleği okunamadı veya doğrulanamadı. Paket içi açık istasyon verisi gösteriliyor."
+                withFailureNotice(packaged).also { loadedSnapshot = it }
+            }
+        }
+    }
+
+    override suspend fun refreshSnapshot(): StationCatalogSnapshot = refreshOnline()
+
+    private suspend fun refreshOnline(): StationCatalogSnapshot = mutex.withLock {
         val packaged = packagedSnapshot ?: snapshotRepository.loadSnapshot().also { packagedSnapshot = it }
-        if (!onlineSupported()) return@withLock packaged
+        val previous = loadedSnapshot ?: packaged
+        if (!onlineSupported()) return@withLock previous
 
         val now = nowMillis()
+        val retryAfter = retryNotBeforeEpochMillis
+        if (retryAfter != null && now < retryAfter) {
+            return@withLock withFailureNotice(previous)
+        }
         val previousAttempt = lastAttemptAtMillis
-        if (previousAttempt != null && now - previousAttempt < MIN_REQUEST_INTERVAL_MILLIS) {
-            return@withLock withFailureNotice(packaged)
+        if (lastFailureNotice == null && previousAttempt != null && now - previousAttempt < MIN_REQUEST_INTERVAL_MILLIS) {
+            return@withLock withFailureNotice(previous)
         }
         lastAttemptAtMillis = now
 
         try {
-            val response = request()
+            val response = withTimeoutOrNull(onlineRequestTimeoutMillis) { request() }
+            if (response == null) {
+                lastFailureNotice = "EPDK çevrimiçi sorgusu ${onlineRequestTimeoutMillis / 1_000} saniye içinde yanıt vermedi. Paket içi açık istasyon verisi gösteriliyor."
+                retryNotBeforeEpochMillis = now + TRANSIENT_FAILURE_RETRY_MILLIS
+                return@withLock withFailureNotice(previous)
+            }
             if (response.statusCode !in 200..299) {
                 lastFailureNotice = when (response.statusCode) {
                     429 -> "EPDK çevrimiçi sorgusu istek sınırına takıldı (429). Paket içi açık istasyon verisi gösteriliyor."
                     else -> "EPDK çevrimiçi sorgusu HTTP ${response.statusCode} döndürdü. Paket içi açık istasyon verisi gösteriliyor."
                 }
-                return@withLock withFailureNotice(packaged)
+                retryNotBeforeEpochMillis = if (response.statusCode == 429) {
+                    now + ((response.retryAfterSeconds ?: RATE_LIMIT_RETRY_SECONDS)
+                        .coerceIn(1, MAX_RETRY_AFTER_SECONDS) * 1_000L)
+                } else {
+                    now + TRANSIENT_FAILURE_RETRY_MILLIS
+                }
+                return@withLock withFailureNotice(previous)
             }
 
             val decoded = decodeEpdkStations(response.body, now)
             if (decoded.snapshot.stations.isEmpty()) {
                 lastFailureNotice = "EPDK yanıtında kullanılabilir halka açık istasyon bulunamadı. Paket içi açık istasyon verisi gösteriliyor."
-                return@withLock withFailureNotice(packaged)
+                retryNotBeforeEpochMillis = now + TRANSIENT_FAILURE_RETRY_MILLIS
+                return@withLock withFailureNotice(previous)
             }
-            decoded.snapshot.copy(notice = buildString {
+            val packagedCount = packaged.stations.size
+            if (decoded.snapshot.stations.size < minimumExpectedCount(packagedCount)) {
+                lastFailureNotice = "EPDK çevrimiçi yanıtı paket kataloğa göre eksik görünüyor " +
+                    "(${decoded.snapshot.stations.size}/$packagedCount halka açık kayıt); kapsam koruması nedeniyle paket içi veri gösteriliyor."
+                retryNotBeforeEpochMillis = now + TRANSIENT_FAILURE_RETRY_MILLIS
+                return@withLock withFailureNotice(previous)
+            }
+            val onlineSnapshot = decoded.snapshot.copy(notice = buildString {
                 append("EPDK çevrimiçi sorgusu · ").append(decoded.snapshot.stations.size).append(" halka açık istasyon kaydı.")
                 append(" Kaynak yayın zamanı bilinmiyor; bu servis anlık uygunluk, tarife ve rezervasyon sağlamıyor.")
                 if (decoded.skippedRecords > 0) append(" ").append(decoded.skippedRecords).append(" geçersiz kayıt atlandı.")
-            }).also {
+            })
+            try {
+                cache.write(CachedEpdkResponse(response.body, now))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                val warning = "EPDK yanıtı alındı ancak yerel önbelleğe yazılamadı; süreç kapanırsa paket içi katalogdan başlanır."
+                return@withLock onlineSnapshot.copy(
+                    notice = listOfNotNull(onlineSnapshot.notice, warning).joinToString(" "),
+                    refreshWarning = warning,
+                ).also { loadedSnapshot = it; lastFailureNotice = null; retryNotBeforeEpochMillis = null }
+            }
+            onlineSnapshot.also {
                 loadedSnapshot = it
                 lastFailureNotice = null
+                retryNotBeforeEpochMillis = null
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             lastFailureNotice = "EPDK çevrimiçi sorgusuna ulaşılamadı. Paket içi açık istasyon verisi gösteriliyor."
-            withFailureNotice(packaged)
+            retryNotBeforeEpochMillis = now + TRANSIENT_FAILURE_RETRY_MILLIS
+            withFailureNotice(previous)
         }
     }
 
     private fun withFailureNotice(packaged: StationCatalogSnapshot): StationCatalogSnapshot =
-        packaged.copy(notice = listOfNotNull(packaged.notice, lastFailureNotice).joinToString(" "))
+        packaged.copy(
+            notice = listOfNotNull(packaged.notice, lastFailureNotice).joinToString(" "),
+            refreshWarning = lastFailureNotice,
+            refreshRetryAfterEpochMillis = retryNotBeforeEpochMillis,
+        )
+
+    private fun minimumExpectedCount(packagedCount: Int): Int = if (packagedCount >= MIN_CATALOG_SIZE_FOR_COMPLETENESS_GUARD) {
+        (packagedCount + 1) / 2
+    } else {
+        1
+    }
 
     private data class DecodedCatalog(val snapshot: StationCatalogSnapshot, val skippedRecords: Int)
 
@@ -118,20 +200,26 @@ class EpdkLiveStationCatalogRepository(
     }
 
     private fun isStationKey(key: String): Boolean = key.lowercase() in setOf(
-        "sarjistasyonuno", "sarjistasyonuadi", "enlem", "boylam", "soketler",
+    "sarjistasyonuno", "sarjistasyonuadi", "istasyon_no", "istasyon_adi",
+    "enlem", "boylam", "latitude", "longitude", "soketler",
     )
 
     private fun parseStation(row: JsonObject): ChargingStation? {
         val serviceType = row.text("hizmetSekli", "HIZMET_SEKLI")
         if (serviceType != null && !serviceType.equals("HALKA_ACIK", ignoreCase = true)) return null
-        val stationNumber = row.text("sarjIstasyonuNo", "sarjistasyonuno", "istasyonNo")?.trim().orEmpty()
+        // The packaged regulator snapshot uses snake/uppercase field names,
+        // while the online gateway has also returned camelCase variants.
+        // Accept both so online refreshes preserve operator identities used by
+        // search and operator summaries.
+        val stationNumber = row.text("sarjIstasyonuNo", "sarjistasyonuno", "istasyonNo", "ISTASYON_NO")?.trim().orEmpty()
         if (stationNumber.isBlank()) return null
-        val latitude = row.number("enlem", "latitude", "lat")?.takeIf { it in TURKEY_LATITUDE }
+        val latitude = row.number("enlem", "latitude", "lat", "LATITUDE")?.takeIf { it in TURKEY_LATITUDE }
             ?: return null
-        val longitude = row.number("boylam", "longitude", "lon")?.takeIf { it in TURKEY_LONGITUDE }
+        val longitude = row.number("boylam", "longitude", "lon", "LONGITUDE")?.takeIf { it in TURKEY_LONGITUDE }
             ?: return null
-        val address = row.text("adres", "address")?.trim().orEmpty().ifBlank { "Adres bilgisi yok" }
-        val socketRows = row["soketler"]?.let { runCatching { it.jsonArray }.getOrNull() }.orEmpty()
+        val address = row.text("adres", "address", "ADRES")?.trim().orEmpty().ifBlank { "Adres bilgisi yok" }
+        val socketRows = row.entries.firstOrNull { it.key.equals("soketler", ignoreCase = true) }
+            ?.value?.let { runCatching { it.jsonArray }.getOrNull() }.orEmpty()
         val socketInfo = socketRows.mapNotNull { socket ->
             val value = runCatching { socket.jsonObject }.getOrNull() ?: return@mapNotNull null
             val connector = normalizeConnector(value.text("soketTuru", "soketTipi", "connectorType"))
@@ -143,9 +231,15 @@ class EpdkLiveStationCatalogRepository(
         val source = "EPDK · halka açık istasyon sorgusu"
         return ChargingStation(
             id = "epdk:$stationNumber",
-            name = row.text("sarjIstasyonuAdi", "istasyonAdi", "ad")?.trim()?.takeIf(String::isNotBlank)
+            name = row.text("sarjIstasyonuAdi", "istasyonAdi", "ad", "ISTASYON_ADI")?.trim()?.takeIf(String::isNotBlank)
                 ?: "İsimsiz şarj istasyonu",
-            operatorName = row.text("sarjAgiIsletmecisiUnvan", "sarjIstasyonuIsletmecisi", "marka")
+            operatorName = row.text(
+                "sarjAgiIsletmecisiUnvan",
+                "sarjIstasyonuIsletmecisi",
+                "marka",
+                "AGIL_ISLETMECISI_UNVAN",
+                "MARKA_TESCIL_BELGESI",
+            )
                 ?.trim()?.takeIf(String::isNotBlank) ?: "İşletmeci bilgisi yok",
             address = address,
             distanceKm = null,
@@ -187,7 +281,13 @@ class EpdkLiveStationCatalogRepository(
 
     companion object {
         private const val MIN_REQUEST_INTERVAL_MILLIS = 60_000L
+        private const val TRANSIENT_FAILURE_RETRY_MILLIS = 5_000L
+        private const val RATE_LIMIT_RETRY_SECONDS = 60L
+        private const val MAX_RETRY_AFTER_SECONDS = 900L
+        private const val ONLINE_REQUEST_TIMEOUT_MILLIS = 4_000L
         private const val MAX_EPDK_RESPONSE_BYTES = 24 * 1024 * 1024
+        // A large, established snapshot should not be replaced by a truncated or schema-drift response.
+        private const val MIN_CATALOG_SIZE_FOR_COMPLETENESS_GUARD = 20
         private val TURKEY_LATITUDE = 35.0..43.0
         private val TURKEY_LONGITUDE = 25.0..46.0
     }

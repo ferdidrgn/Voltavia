@@ -9,6 +9,8 @@ Thumbs.db
 # Gradle / Kotlin / Android build output
 .gradle/
 **/.gradle/
+.gradle-user-home/
+**/.gradle-user-home/
 build/
 **/build/
 .kotlin/

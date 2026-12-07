@@ -40,7 +40,11 @@ actual suspend fun requestEpdkStations(): EpdkStationsHttpResponse {
     require(body.encodeToByteArray().size <= MAX_EPDK_RESPONSE_BYTES) {
         "EPDK yanıtı izin verilen boyutu aşıyor."
     }
-    return EpdkStationsHttpResponse(response.status.value, body)
+    return EpdkStationsHttpResponse(
+        statusCode = response.status.value,
+        body = body,
+        retryAfterSeconds = response.headers[HttpHeaders.RetryAfter]?.toLongOrNull(),
+    )
 }
 
 private const val EPDK_PUBLIC_STATIONS_URL = "https://apigateway.epdk.gov.tr/sarjIstasyonlari"

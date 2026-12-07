@@ -40,5 +40,9 @@ actual suspend fun requestEpdkStations(): EpdkStationsHttpResponse {
     require(body.encodeToByteArray().size <= 24 * 1024 * 1024) {
         "EPDK yanıtı izin verilen boyutu aşıyor."
     }
-    return EpdkStationsHttpResponse(response.status.value, body)
+    return EpdkStationsHttpResponse(
+        statusCode = response.status.value,
+        body = body,
+        retryAfterSeconds = response.headers[HttpHeaders.RetryAfter]?.toLongOrNull(),
+    )
 }

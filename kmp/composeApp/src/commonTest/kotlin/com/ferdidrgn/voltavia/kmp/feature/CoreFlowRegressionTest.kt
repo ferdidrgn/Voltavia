@@ -16,6 +16,7 @@ import com.ferdidrgn.voltavia.kmp.core.platform.RouteHttpResponse
 import com.ferdidrgn.voltavia.kmp.feature.stations.StationDiscoveryAction
 import com.ferdidrgn.voltavia.kmp.feature.stations.StationDiscoveryState
 import com.ferdidrgn.voltavia.kmp.feature.stations.StationDiscoveryStateHolder
+import com.ferdidrgn.voltavia.kmp.feature.stations.reduceStationDiscoveryState
 import com.ferdidrgn.voltavia.kmp.feature.stations.domain.StationSortOrder
 import com.ferdidrgn.voltavia.kmp.feature.stations.domain.discoverStations
 import com.ferdidrgn.voltavia.kmp.feature.stations.domain.toggleStationFavorite
@@ -48,6 +49,24 @@ class CoreFlowRegressionTest {
     }
 
     @Test
+    fun operatorFilterMatchesCompanyNameWithoutChangingOtherFilters() {
+        val stations = listOf(
+            station("zes-1", "Merkez", city = "İstanbul", power = 150.0, connector = "CCS2", operatorName = "ZES"),
+            station("other-1", "Hızlı", city = "İstanbul", power = 150.0, connector = "CCS2", operatorName = "Trugo"),
+            station("zes-2", "Yavaş", city = "Bursa", power = 22.0, connector = "Type 2", operatorName = "zes"),
+        )
+
+        assertEquals(
+            listOf("zes-1", "zes-2"),
+            discoverStations(stations, StationFilters(operatorName = "ZES")).map { it.id },
+        )
+        assertEquals(
+            listOf("zes-1"),
+            discoverStations(stations, StationFilters(operatorName = "ZES", city = "İstanbul", minimumPowerKw = 50.0)).map { it.id },
+        )
+    }
+
+    @Test
     fun sortingLeavesUnknownPowerAfterKnownStations() {
         val stations = listOf(
             station("unknown", "Unknown", power = null),
@@ -69,11 +88,48 @@ class CoreFlowRegressionTest {
 
         val holder = StationDiscoveryStateHolder(StationDiscoveryState())
         holder.dispatch(StationDiscoveryAction.QueryChanged("Kadıköy"))
+        holder.dispatch(StationDiscoveryAction.OperatorSelected("ZES"))
         holder.dispatch(StationDiscoveryAction.RadiusSelected(15.0))
         holder.dispatch(StationDiscoveryAction.FavoritesChanged(once))
         assertEquals("Kadıköy", holder.state.value.query)
+        assertEquals("ZES", holder.state.value.operatorName)
         assertEquals(15.0, holder.state.value.radiusKm)
         assertEquals(once, holder.state.value.favoriteIds)
+    }
+
+    @Test
+    fun discoveryPreferencesRestoreValidatedRadius() {
+        val restored = reduceStationDiscoveryState(
+            StationDiscoveryState(),
+            StationDiscoveryAction.PreferencesRestored(
+                filter = "Tümü",
+                operatorName = "  ZES  ",
+                connector = null,
+                city = null,
+                district = null,
+                sortMode = "Yakına göre",
+                favoriteIds = emptySet(),
+                radiusKm = 15.0,
+            ),
+        )
+        assertEquals(15.0, restored.radiusKm)
+        assertEquals("ZES", restored.operatorName)
+
+        val invalid = reduceStationDiscoveryState(
+            restored,
+            StationDiscoveryAction.PreferencesRestored(
+                filter = "Tümü",
+                operatorName = "   ",
+                connector = null,
+                city = null,
+                district = null,
+                sortMode = "Yakına göre",
+                favoriteIds = emptySet(),
+                radiusKm = 300.0,
+            ),
+        )
+        assertNull(invalid.radiusKm)
+        assertNull(invalid.operatorName)
     }
 
     @Test
@@ -168,10 +224,11 @@ class CoreFlowRegressionTest {
         power: Double?,
         distance: Double? = 2.0,
         connector: String? = null,
+        operatorName: String = "Demo operator",
     ) = ChargingStation(
         id = id,
         name = name,
-        operatorName = "Demo operator",
+        operatorName = operatorName,
         address = "Test address",
         distanceKm = distance,
         city = city,

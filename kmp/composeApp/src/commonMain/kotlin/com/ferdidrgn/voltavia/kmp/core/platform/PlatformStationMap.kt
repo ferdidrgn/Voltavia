@@ -10,9 +10,13 @@ import com.ferdidrgn.voltavia.kmp.core.model.ChargingStation
 expect fun PlatformStationMap(
     modifier: Modifier = Modifier,
     stations: List<ChargingStation>,
+    selectedStationId: String?,
     onStationSelected: (String) -> Unit,
+    onStationClusterSelected: (List<String>) -> Unit,
     onUserLocationChanged: (latitude: Double, longitude: Double) -> Unit,
+    isDarkTheme: Boolean,
     routeCoordinates: List<GeoCoordinate> = emptyList(),
+    onBaseMapReady: (Boolean) -> Unit = {},
     fallback: @Composable () -> Unit,
 )
 
