@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -33,13 +35,13 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -57,8 +60,12 @@ import androidx.compose.ui.unit.sp
 import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaIcon
 import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaIconKind
 import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaCard
+import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaElectricInk
+import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaElectricLime
+import com.ferdidrgn.voltavia.kmp.core.designsystem.LocalVoltaviaReduceMotionEnabled
 import com.ferdidrgn.voltavia.kmp.core.designsystem.CatalogRetryAction
 import com.ferdidrgn.voltavia.kmp.core.model.ChargingStation
+import com.ferdidrgn.voltavia.kmp.core.model.ManualChargeEntry
 import com.ferdidrgn.voltavia.kmp.core.domain.analytics.StationInsightScope
 import com.ferdidrgn.voltavia.kmp.core.domain.analytics.filterStationInsights
 import com.ferdidrgn.voltavia.kmp.core.model.VehicleProfile
@@ -67,7 +74,20 @@ import com.ferdidrgn.voltavia.kmp.core.domain.route.DrivingRoutePlan
 import com.ferdidrgn.voltavia.kmp.core.domain.operator.OperatorSummary
 import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import com.ferdidrgn.voltavia.kmp.generated.resources.Res
+import com.ferdidrgn.voltavia.kmp.generated.resources.home_brand_name
+import com.ferdidrgn.voltavia.kmp.generated.resources.home_hero_journey
+import com.ferdidrgn.voltavia.kmp.generated.resources.home_hero_title
+import com.ferdidrgn.voltavia.kmp.generated.resources.home_hero_description
+import com.ferdidrgn.voltavia.kmp.generated.resources.home_hero_action
+import com.ferdidrgn.voltavia.kmp.generated.resources.home_hero_route_action
+import com.ferdidrgn.voltavia.kmp.generated.resources.home_brand_subtitle
+import com.ferdidrgn.voltavia.kmp.generated.resources.home_hero_map_action
+import com.ferdidrgn.voltavia.kmp.generated.resources.home_action_map
+import com.ferdidrgn.voltavia.kmp.generated.resources.home_action_station_search
+import com.ferdidrgn.voltavia.kmp.generated.resources.home_action_route_plan
+import com.ferdidrgn.voltavia.kmp.generated.resources.home_action_vehicle
 import com.ferdidrgn.voltavia.kmp.generated.resources.voltavia_onboarding_hero
 
 /** Dashboard summarizes the local vehicle, saved places and actual catalog state. */
@@ -78,6 +98,7 @@ fun HomeDashboardScreen(
     drivingRoute: DrivingRoutePlan?,
     operatorPreviews: List<OperatorSummary>,
     favoriteStations: List<ChargingStation>,
+    manualChargeEntries: List<ManualChargeEntry> = emptyList(),
     insightFavoriteIds: Set<String> = favoriteStations.mapTo(mutableSetOf()) { it.id },
     favoriteCount: Int,
     catalogCount: Int,
@@ -96,6 +117,7 @@ fun HomeDashboardScreen(
     catalogRefreshRetryAfterEpochMillis: Long? = null,
     onRetryCatalog: () -> Unit,
     onOpenMap: () -> Unit,
+    onOpenNotifications: () -> Unit,
     onOpenStations: () -> Unit,
     onOpenStationSearch: () -> Unit,
     onOpenFavorites: () -> Unit,
@@ -117,7 +139,27 @@ fun HomeDashboardScreen(
         contentPadding = PaddingValues(horizontal = 22.dp, vertical = 18.dp),
     ) {
         item(key = "home-header", contentType = "dashboard-header") {
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).testTag("home-discovery-panel")) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val compactWidth = maxWidth < 340.dp
+                val fontScale = LocalDensity.current.fontScale
+                val stackedHeader = (compactWidth && fontScale >= 1.35f) || fontScale >= 1.7f
+                val heroHeight = when {
+                    fontScale >= 1.8f -> if (compactWidth) 540.dp else 520.dp
+                    fontScale >= 1.5f -> if (compactWidth) 500.dp else 480.dp
+                    fontScale >= 1.25f -> if (compactWidth) 460.dp else 440.dp
+                    fontScale >= 1.1f -> if (compactWidth) 430.dp else 410.dp
+                    compactWidth -> 390.dp
+                    else -> 370.dp
+                }
+                Box(
+                    Modifier.fillMaxWidth()
+                    // Keep the cinematic image anchor, but expose the quick actions
+                    // and first dashboard summary earlier in the initial viewport.
+                    // Grow the panel when large text or narrow width wraps its controls.
+                    .height(heroHeight)
+                    .clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp, bottomEnd = 34.dp, bottomStart = 12.dp))
+                    .testTag("home-discovery-panel"),
+                ) {
                 Image(
                     painter = painterResource(Res.drawable.voltavia_onboarding_hero),
                     contentDescription = null,
@@ -125,55 +167,110 @@ fun HomeDashboardScreen(
                     modifier = Modifier.matchParentSize(),
                 )
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                    listOf(Color.Black.copy(alpha = .08f), Color.Black.copy(alpha = .72f)),
+                    colorStops = arrayOf(
+                        0f to Color.Black.copy(alpha = .26f),
+                        .38f to Color.Black.copy(alpha = .08f),
+                        .61f to Color.Black.copy(alpha = .24f),
+                        1f to Color.Black.copy(alpha = .88f),
+                    ),
                 )))
-                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("VOLTAVIA  /  SÜRÜŞ ÖZETİ", color = Color.White.copy(alpha = .85f),
-                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
-                    Text("Yolun açık.", color = Color.White, style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
-                    Surface(
-                        onClick = onOpenStationSearch,
-                        shape = RoundedCornerShape(15.dp),
-                        color = colors.surface,
-                        contentColor = colors.onSurface,
-                        border = BorderStroke(1.dp, colors.outline.copy(alpha = .28f)),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("home-station-search"),
+                if (stackedHeader) {
+                    Column(
+                        Modifier.fillMaxWidth().align(Alignment.TopStart).padding(start = 19.dp, top = 20.dp, end = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(9.dp),
                     ) {
-                        Row(Modifier.padding(horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                            VoltaviaIcon(VoltaviaIconKind.Search, colors.primary, size = 19.dp, contentDescription = "")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            HomeBrand(modifier = Modifier.weight(1f).testTag("home-brand-block"))
+                        }
+                        HomeHeaderActions(
+                            hasAttention = catalogLoadFailed || nearbyFailure != null || !catalogRefreshWarning.isNullOrBlank(),
+                            onOpenNotifications = onOpenNotifications,
+                            onOpenMap = onOpenMap,
+                            modifier = Modifier.align(Alignment.End).testTag("home-header-actions"),
+                        )
+                    }
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth().align(Alignment.TopStart).padding(start = 19.dp, top = 20.dp, end = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        HomeBrand(modifier = Modifier.weight(1f).testTag("home-brand-block"))
+                        HomeHeaderActions(
+                            hasAttention = catalogLoadFailed || nearbyFailure != null || !catalogRefreshWarning.isNullOrBlank(),
+                            onOpenNotifications = onOpenNotifications,
+                            onOpenMap = onOpenMap,
+                            modifier = Modifier.testTag("home-header-actions"),
+                        )
+                    }
+                }
+                Column(
+                    Modifier.fillMaxWidth().align(Alignment.BottomStart).padding(horizontal = 20.dp, vertical = 19.dp),
+                    verticalArrangement = Arrangement.spacedBy(11.dp),
+                ) {
+                    Text(stringResource(Res.string.home_hero_journey), color = VoltaviaElectricLime,
+                        style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp)
+                    Text(
+                        stringResource(Res.string.home_hero_title),
+                        color = Color.White,
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    Text(stringResource(Res.string.home_hero_description), color = Color.White.copy(alpha = .91f),
+                        style = MaterialTheme.typography.bodyLarge, maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Button(
+                        onClick = onOpenStationSearch,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = if (largeTextLayout) 60.dp else 56.dp)
+                            .testTag("home-station-search"),
+                        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomEnd = 24.dp, bottomStart = 9.dp),
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = VoltaviaElectricLime,
+                            contentColor = VoltaviaElectricInk,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 13.dp),
+                    ) {
+                        VoltaviaIcon(VoltaviaIconKind.Bolt, VoltaviaElectricInk, size = 23.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(stringResource(Res.string.home_hero_action), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.width(9.dp))
+                        VoltaviaIcon(VoltaviaIconKind.ChevronRight, VoltaviaElectricInk, size = 21.dp)
+                    }
+                    Surface(
+                        onClick = onOpenRoute,
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color.White.copy(alpha = .15f),
+                        contentColor = Color.White,
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = .45f)),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Row(Modifier.padding(horizontal = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+                            VoltaviaIcon(VoltaviaIconKind.Route, VoltaviaElectricLime, size = 19.dp, contentDescription = "")
                             Spacer(Modifier.width(9.dp))
-                            Text("İstasyon, şehir veya operatör ara", color = colors.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            VoltaviaIcon(VoltaviaIconKind.ChevronRight, colors.onSurfaceVariant, size = 18.dp)
+                            Text(stringResource(Res.string.home_hero_route_action), modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                            VoltaviaIcon(VoltaviaIconKind.ChevronRight, Color.White, size = 18.dp)
                         }
                     }
-                    if (largeTextLayout) {
-                        Column(verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
-                            Button(onClick = onOpenMap, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp), shape = RoundedCornerShape(15.dp)) {
-                                VoltaviaIcon(VoltaviaIconKind.MapPin, colors.onPrimary, size = 18.dp)
-                                Spacer(Modifier.width(7.dp)); Text("Haritayı aç")
-                            }
-                            OutlinedButton(onClick = onOpenRoute, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp), shape = RoundedCornerShape(15.dp),
-                                colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = .7f))) {
-                                VoltaviaIcon(VoltaviaIconKind.Route, Color.White, size = 18.dp)
-                                Spacer(Modifier.width(7.dp)); Text("Rota planla")
-                            }
-                        }
-                    } else Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(onClick = onOpenMap, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(15.dp)) {
-                            VoltaviaIcon(VoltaviaIconKind.MapPin, colors.onPrimary, size = 18.dp)
-                            Spacer(Modifier.width(6.dp)); Text("Haritayı aç", maxLines = 1)
-                        }
-                        OutlinedButton(onClick = onOpenRoute, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(15.dp),
-                            colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = .7f))) {
-                            VoltaviaIcon(VoltaviaIconKind.Route, Color.White, size = 18.dp)
-                            Spacer(Modifier.width(6.dp)); Text("Rota planla", maxLines = 1)
-                        }
-                    }
+                }
+                }
+            }
+        }
+
+        item(key = "home-quick-actions", contentType = "quick-actions") {
+            Spacer(Modifier.height(15.dp))
+            val quickActions = listOf(
+                HomeQuickAction(stringResource(Res.string.home_action_map), VoltaviaIconKind.MapPin, colors.primaryContainer, colors.onPrimaryContainer, onOpenMap),
+                HomeQuickAction(stringResource(Res.string.home_action_station_search), VoltaviaIconKind.Bolt, colors.secondaryContainer, colors.onSecondaryContainer, onOpenStations),
+                HomeQuickAction(stringResource(Res.string.home_action_route_plan), VoltaviaIconKind.Route, colors.tertiaryContainer, colors.onTertiaryContainer, onOpenRoute),
+                HomeQuickAction(stringResource(Res.string.home_action_vehicle), VoltaviaIconKind.Car, colors.surfaceVariant, colors.onSurface, onOpenVehicle),
+            )
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 2.dp),
+                modifier = Modifier.fillMaxWidth().testTag("home-quick-actions-row"),
+            ) {
+                items(quickActions, key = { it.label }, contentType = { "quick-action" }) { action ->
+                    HomeQuickActionButton(action)
                 }
             }
         }
@@ -306,6 +403,7 @@ fun HomeDashboardScreen(
                 stations = catalogStations,
                 favoriteIds = insightFavoriteIds,
                 vehicleConnector = vehicle.connector,
+                vehicleProfileConfigured = vehicleProfileConfigured,
                 selectedMode = insightMode,
                 onModeSelected = { insightMode = it },
                 selectedSort = insightSortIndex,
@@ -316,6 +414,7 @@ fun HomeDashboardScreen(
                 onOpenResults = {
                     onOpenInsightResults(StationInsightScope.entries[insightScopeIndex.coerceIn(0, StationInsightScope.entries.lastIndex)])
                 },
+                onOpenVehicle = onOpenVehicle,
             )
         }
 
@@ -453,6 +552,15 @@ fun HomeDashboardScreen(
                     Column(Modifier.weight(1f)) {
                         Text(station.name, color = colors.onSurface, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2)
                         Text(station.operatorName, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                        if (station.sourceLabel.contains("kaydedilmiş", ignoreCase = true)) {
+                            Text(
+                                "Kayıtlı kopya · Canlı durum yok",
+                                color = colors.tertiary,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                            )
+                        }
                     }
                     VoltaviaIcon(VoltaviaIconKind.FavoriteSelected, colors.tertiary, size = 20.dp, contentDescription = "Favori istasyon")
                 }
@@ -467,13 +575,138 @@ fun HomeDashboardScreen(
                     Column(Modifier.weight(1f)) {
                         Text("ŞARJ GEÇMİŞİ", color = colors.primary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, letterSpacing = .7.sp)
                         Spacer(Modifier.height(4.dp))
-                        Text("Hesap bağlantısı kurulduğunda oturum özetleri burada görünür.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            if (manualChargeEntries.isEmpty()) "Henüz manuel şarj kaydı yok. Kendi kayıtlarını ekleyip burada özetle."
+                            else "${manualChargeEntries.size} manuel kayıt · %.1f kWh enerji".format(manualChargeEntries.sumOf { it.energyKwh }),
+                            color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
-                    VoltaviaIcon(VoltaviaIconKind.ChevronRight, colors.primary, contentDescription = "Şarj geçmişini aç")
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("MANUEL", color = colors.primary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        VoltaviaIcon(VoltaviaIconKind.ChevronRight, colors.primary, contentDescription = "Şarj geçmişini aç")
+                    }
                 }
             }
         }
         }
+    }
+}
+
+private data class HomeQuickAction(
+    val label: String,
+    val icon: VoltaviaIconKind,
+    val container: Color,
+    val content: Color,
+    val onClick: () -> Unit,
+)
+
+@Composable
+private fun HomeBrand(modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Surface(
+            shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomEnd = 18.dp, bottomStart = 6.dp),
+            color = Color.White.copy(alpha = .93f),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = .72f)),
+            modifier = Modifier.size(54.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                VoltaviaIcon(VoltaviaIconKind.Bolt, VoltaviaElectricInk, size = 29.dp, contentDescription = "Voltavia")
+            }
+        }
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(Res.string.home_brand_name), color = Color.White,
+                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.4.sp, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+            Text(
+                stringResource(Res.string.home_brand_subtitle), color = Color.White.copy(alpha = .88f),
+                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                letterSpacing = .7.sp, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeHeaderActions(
+    hasAttention: Boolean,
+    onOpenNotifications: () -> Unit,
+    onOpenMap: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(
+            onClick = onOpenNotifications,
+            shape = CircleShape,
+            color = VoltaviaElectricInk.copy(alpha = .84f),
+            contentColor = VoltaviaElectricLime,
+            border = BorderStroke(1.dp, VoltaviaElectricLime.copy(alpha = .72f)),
+            modifier = Modifier.size(50.dp).testTag("home-notifications-shortcut"),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                VoltaviaIcon(
+                    VoltaviaIconKind.Bell, VoltaviaElectricLime, size = 22.dp,
+                    contentDescription = if (hasAttention) "Bildirimler, dikkat gerektiren durum var" else "Bildirimler",
+                )
+                if (hasAttention) {
+                    Box(Modifier.align(Alignment.TopEnd).padding(9.dp).size(8.dp)
+                        .clip(CircleShape).background(VoltaviaElectricLime))
+                }
+            }
+        }
+        Surface(
+            onClick = onOpenMap,
+            shape = CircleShape,
+            color = VoltaviaElectricInk.copy(alpha = .84f),
+            contentColor = VoltaviaElectricLime,
+            border = BorderStroke(1.dp, VoltaviaElectricLime.copy(alpha = .72f)),
+            modifier = Modifier.size(50.dp).testTag("home-map-shortcut"),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                VoltaviaIcon(
+                    VoltaviaIconKind.MapPin, VoltaviaElectricLime, size = 23.dp,
+                    contentDescription = stringResource(Res.string.home_hero_map_action),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeQuickActionButton(action: HomeQuickAction) {
+    Column(
+        modifier = Modifier.width(80.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Surface(
+            onClick = action.onClick,
+            shape = CircleShape,
+            color = action.container,
+            contentColor = action.content,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .65f)),
+            modifier = Modifier.size(62.dp).shadow(5.dp, CircleShape).testTag("home-action-${action.label}"),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Surface(
+                    shape = CircleShape,
+                    color = action.content.copy(alpha = .08f),
+                    border = BorderStroke(1.dp, action.content.copy(alpha = .18f)),
+                    modifier = Modifier.size(48.dp),
+                ) {}
+                VoltaviaIcon(action.icon, action.content, size = 26.dp, contentDescription = action.label)
+            }
+        }
+        Text(
+            action.label, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
+            maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -482,6 +715,7 @@ private fun StationInsightsCard(
     stations: List<ChargingStation>,
     favoriteIds: Set<String>,
     vehicleConnector: String,
+    vehicleProfileConfigured: Boolean,
     selectedMode: Int,
     onModeSelected: (Int) -> Unit,
     selectedSort: Int,
@@ -490,18 +724,17 @@ private fun StationInsightsCard(
     selectedScopeIndex: Int,
     onScopeSelected: (Int) -> Unit,
     onOpenResults: () -> Unit,
+    onOpenVehicle: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val reduceMotion = LocalVoltaviaReduceMotionEnabled.current
     val scopes = listOf("Tüm katalog", "Favoriler", "Aracıma uygun")
     val modes = listOf("Operatör", "Soket", "Güç", "Tarife")
     val sorts = listOf("En çok", "A–Z")
-    val scopedStations = remember(stations, favoriteIds, vehicleConnector, selectedScopeIndex) {
-        filterStationInsights(
-            stations = stations,
-            favoriteIds = favoriteIds,
-            vehicleConnector = vehicleConnector,
-            scope = StationInsightScope.entries[selectedScopeIndex.coerceIn(0, StationInsightScope.entries.lastIndex)],
-        )
+    val scopedStations = remember(stations, favoriteIds, vehicleConnector, vehicleProfileConfigured, selectedScopeIndex) {
+        val scope = StationInsightScope.entries[selectedScopeIndex.coerceIn(0, StationInsightScope.entries.lastIndex)]
+        if (scope == StationInsightScope.VehicleCompatible && !vehicleProfileConfigured) emptyList()
+        else filterStationInsights(stations, favoriteIds, vehicleConnector, scope)
     }
     val breakdown = remember(scopedStations, selectedMode) {
         when (selectedMode) {
@@ -544,6 +777,7 @@ private fun StationInsightsCard(
                             modifier = Modifier.testTag("home-insights-scope-$index"),
                             selected = selectedScopeIndex == index,
                             onClick = { onScopeSelected(index) },
+                            enabled = index != StationInsightScope.VehicleCompatible.ordinal || vehicleProfileConfigured,
                             label = { Text(scopes[index], maxLines = 1) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = colors.primaryContainer,
@@ -552,17 +786,22 @@ private fun StationInsightsCard(
                         )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
-                    modes.forEachIndexed { index, title ->
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth().testTag("home-insights-mode-row")
+                        .semantics { contentDescription = "Analiz grupları, yatay kaydırılabilir" },
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    items(modes.size, key = { "insight-mode-$it" }) { index ->
+                        val title = modes[index]
                         FilterChip(
                             selected = selectedMode == index,
                             onClick = { onModeSelected(index) },
-                            label = { Text(title, maxLines = 1) },
+                            label = { Text(title) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = colors.primaryContainer,
                                 selectedLabelColor = colors.onPrimaryContainer,
                             ),
-                            modifier = Modifier.weight(1f).testTag("home-insights-mode-$index"),
+                            modifier = Modifier.testTag("home-insights-mode-$index"),
                         )
                     }
                 }
@@ -584,12 +823,20 @@ private fun StationInsightsCard(
                     }
                 }
                 if (sortedBreakdown.isEmpty()) {
-                    Text(if (selectedMode == 3) "Katalogda doğrulanmış tarife bilgisi bulunan istasyon yok."
-                        else "Bu dağılım için katalogda yeterli kaynak bilgisi yok.",
+                    Text(when {
+                        selectedScopeIndex == StationInsightScope.VehicleCompatible.ordinal && !vehicleProfileConfigured ->
+                            "Aracına göre uygunluğu hesaplamak için önce araç profilini ayarla."
+                        selectedMode == 3 -> "Katalogda doğrulanmış tarife bilgisi bulunan istasyon yok."
+                        else -> "Bu dağılım için katalogda yeterli kaynak bilgisi yok."
+                    },
                         color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 } else sortedBreakdown.forEachIndexed { index, (label, count) ->
                     val targetProgress = count.toFloat() / maxCount
-                    val animatedProgress by animateFloatAsState(targetProgress, tween(420), label = "insight-bar-$index")
+                    val animatedProgress by animateFloatAsState(
+                        targetProgress,
+                        if (reduceMotion) snap() else tween(420),
+                        label = "insight-bar-$index",
+                    )
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(label, color = colors.onSurface, style = MaterialTheme.typography.labelLarge,
@@ -605,11 +852,17 @@ private fun StationInsightsCard(
                         )
                     }
                 }
-                TextButton(
-                    onClick = onOpenResults,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("home-insights-open-stations"),
-                ) {
-                    Text("Bu kapsamı istasyon listesinde aç →")
+                if (selectedScopeIndex == StationInsightScope.VehicleCompatible.ordinal && !vehicleProfileConfigured) {
+                    TextButton(onClick = onOpenVehicle, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
+                        Text("Araç profilini ayarla →")
+                    }
+                } else {
+                    TextButton(
+                        onClick = onOpenResults,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("home-insights-open-stations"),
+                    ) {
+                        Text("Bu kapsamı istasyon listesinde aç →")
+                    }
                 }
                 TextButton(onClick = onResetFilters, modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp)
                     .testTag("home-insights-reset")) { Text("Analiz filtrelerini sıfırla") }

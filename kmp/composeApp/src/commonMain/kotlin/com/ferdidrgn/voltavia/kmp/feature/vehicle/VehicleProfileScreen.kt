@@ -84,7 +84,10 @@ fun VehicleProfileScreen(
     }
     var showCatalog by rememberSaveable { mutableStateOf(false) }
     var saved by rememberSaveable { mutableStateOf(false) }
-    var saving by rememberSaveable { mutableStateOf(false) }
+    // This tracks only the current screen coroutine. Persisting it across a
+    // recreation could restore `true` after the coroutine was cancelled and
+    // permanently disable the retry/save action.
+    var saving by remember { mutableStateOf(false) }
     var saveFailed by rememberSaveable { mutableStateOf(false) }
     var sourceOpenFailed by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -309,7 +312,7 @@ fun VehicleProfileScreen(
                 Text("Rezerv korunursa tahmini menzil", color = colors.onSurfaceVariant, fontSize = 12.sp)
                 Spacer(Modifier.height(4.dp))
                 Text("${estimateUsableRangeKm(VehicleProfile(name, capacity.toInt(), connector, battery.toInt(), consumption.toInt(), reserve.toInt()))} km", color = colors.onSurface, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text("Girilen tüketim değerine dayalı kaba hesap; hava, hız, eğim ve batarya sağlığı dahil değildir.", color = colors.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp)
+                Text("Seçili tüketim değerine dayalı yaklaşık hesap; hava, hız, eğim ve batarya sağlığı dahil değildir.", color = colors.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp)
             }
         }
 
@@ -323,7 +326,7 @@ fun VehicleProfileScreen(
                 Text("ⓘ", color = colors.primary, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    "Katalogdaki batarya ve soket değerlerini aracının yılı ve donanımıyla doğrula. Mevcut batarya, tüketim ve rezerv senin girdiğin değerlerdir; menzil hesabı tahmindir, garanti değildir.",
+                    "Katalogdaki batarya ve soket değerlerini aracının yılı ve donanımıyla doğrula. Batarya, tüketim ve rezerv profil değerleridir; araçtan canlı telemetri alınmaz. Menzil hesabı tahmindir, garanti değildir.",
                     color = colors.onSurfaceVariant,
                     fontSize = 12.sp,
                     lineHeight = 18.sp,

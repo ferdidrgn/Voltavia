@@ -12,12 +12,15 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -28,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,9 +48,14 @@ import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaTextField
 import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaCard
 import com.ferdidrgn.voltavia.kmp.core.domain.route.estimateRouteEnergy
 import com.ferdidrgn.voltavia.kmp.core.domain.route.DrivingRoutePlan
+import com.ferdidrgn.voltavia.kmp.core.domain.route.GeoCoordinate
+import com.ferdidrgn.voltavia.kmp.core.domain.route.matchesInputs
 import com.ferdidrgn.voltavia.kmp.core.domain.route.PlanDrivingRoute
 import com.ferdidrgn.voltavia.kmp.core.domain.route.RoutePlanningFailure
 import com.ferdidrgn.voltavia.kmp.core.domain.route.RoutePlanningResult
+import com.ferdidrgn.voltavia.kmp.core.domain.route.RoutePlaceCandidate
+import com.ferdidrgn.voltavia.kmp.core.domain.route.RoutePlaceSearchResult
+import com.ferdidrgn.voltavia.kmp.core.domain.route.ResolveRoutePlaceCandidates
 import com.ferdidrgn.voltavia.kmp.core.platform.supportsOnlineRoutePlanning
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -55,26 +64,60 @@ import kotlin.math.roundToInt
 @Composable
 fun RoutePlannerScreen(
     initialRoutePlan: DrivingRoutePlan? = null,
-    initialOrigin: String = initialRoutePlan?.originLabel ?: "Kadıköy, İstanbul",
-    initialDestination: String = initialRoutePlan?.destinationLabel ?: "Bursa, Türkiye",
+    initialOrigin: String = initialRoutePlan?.originLabel.orEmpty(),
+    initialDestination: String = initialRoutePlan?.destinationLabel.orEmpty(),
+    initialRequestKey: String? = null,
+    stationDestinationLabel: String? = null,
+    initialDestinationCoordinate: GeoCoordinate? = null,
+    initialOriginCoordinate: GeoCoordinate? = null,
+    onStationDestinationEdited: () -> Unit = {},
     initialBatteryPercent: Int = 64,
     initialReservePercent: Int = 15,
     vehicle: VehicleProfile = VehicleProfile("Demo EV", 88, "CCS2", initialBatteryPercent, reservePercent = initialReservePercent),
     vehicleProfileConfigured: Boolean = false,
     planDrivingRoute: PlanDrivingRoute,
+    resolveRoutePlaceCandidates: ResolveRoutePlaceCandidates,
     onRoutePlanChanged: (DrivingRoutePlan?) -> Unit = {},
+    onSaveRoutePlan: suspend (DrivingRoutePlan) -> Boolean = { true },
     onOpenRouteMap: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var origin by rememberSaveable { mutableStateOf(initialOrigin) }
-    var destination by rememberSaveable { mutableStateOf(initialDestination) }
+    var origin by rememberSaveable(initialRequestKey) { mutableStateOf(initialOrigin) }
+    var destination by rememberSaveable(initialRequestKey) { mutableStateOf(initialDestination) }
+    var originCoordinate by rememberSaveable(
+        initialRequestKey,
+        initialOriginCoordinate?.latitude,
+        initialOriginCoordinate?.longitude,
+        stateSaver = GeoCoordinateSaver,
+    ) { mutableStateOf(initialOriginCoordinate) }
+    var destinationCoordinate by rememberSaveable(
+        initialRequestKey,
+        initialDestinationCoordinate?.latitude,
+        initialDestinationCoordinate?.longitude,
+        stateSaver = GeoCoordinateSaver,
+    ) {
+        mutableStateOf(initialDestinationCoordinate)
+    }
+    var originCandidates by remember(initialRequestKey) { mutableStateOf(emptyList<RoutePlaceCandidate>()) }
+    var destinationCandidates by remember(initialRequestKey) { mutableStateOf(emptyList<RoutePlaceCandidate>()) }
+    var placeLookupLoading by remember { mutableStateOf(false) }
+    var placeLookupFailure by remember { mutableStateOf<RoutePlanningFailure?>(null) }
     var battery by rememberSaveable(initialBatteryPercent) { mutableStateOf(initialBatteryPercent.toFloat()) }
     var reserve by rememberSaveable(initialReservePercent) { mutableStateOf(initialReservePercent.toFloat()) }
-    var distanceInput by rememberSaveable { mutableStateOf("") }
-    var planRequested by rememberSaveable { mutableStateOf(initialRoutePlan != null) }
-    var routeConsent by rememberSaveable { mutableStateOf(false) }
+    var distanceInput by rememberSaveable(initialRequestKey) { mutableStateOf("") }
+    val initialPlanMatchesInputs = initialRoutePlan?.matchesInputs(
+        origin,
+        destination,
+        originCoordinate,
+        destinationCoordinate,
+    ) == true
+    var planRequested by rememberSaveable(initialRequestKey) { mutableStateOf(initialPlanMatchesInputs) }
+    var routeConsent by rememberSaveable(initialRequestKey) { mutableStateOf(false) }
     var routeLoading by remember { mutableStateOf(false) }
-    var routePlan by remember(origin, destination, initialRoutePlan) { mutableStateOf(initialRoutePlan) }
+    var routeSaveFailed by remember { mutableStateOf(false) }
+    var routePlan by remember(origin, destination, originCoordinate, destinationCoordinate, initialRoutePlan) {
+        mutableStateOf(initialRoutePlan?.takeIf { initialPlanMatchesInputs })
+    }
     var routeFailure by remember(origin, destination) { mutableStateOf<RoutePlanningFailure?>(null) }
     val scope = rememberCoroutineScope()
     val distanceKm = distanceInput.replace(',', '.').toDoubleOrNull()
@@ -103,6 +146,16 @@ fun RoutePlannerScreen(
             color = colors.onSurfaceVariant,
             fontSize = 14.sp,
         )
+        if (stationDestinationLabel != null) {
+            Spacer(Modifier.height(12.dp))
+            Surface(color = colors.primaryContainer, contentColor = colors.onPrimaryContainer, shape = RoundedCornerShape(16.dp)) {
+                Text(
+                    "Seçilen şarj istasyonu hedef olarak eklendi: $stationDestinationLabel",
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
         if (!vehicleProfileConfigured) {
             Spacer(Modifier.height(10.dp))
             Surface(
@@ -127,31 +180,159 @@ fun RoutePlannerScreen(
             Column(Modifier.padding(18.dp)) {
                 VoltaviaTextField(
                     value = origin,
-                    onValueChange = { origin = it; routePlan = null; routeFailure = null; onRoutePlanChanged(null); planRequested = false },
+                    onValueChange = {
+                        origin = it
+                        originCoordinate = null
+                        originCandidates = emptyList()
+                        placeLookupFailure = null
+                        routeConsent = false
+                        routePlan = null
+                        routeFailure = null
+                        onRoutePlanChanged(null)
+                        planRequested = false
+                    },
                     label = "Başlangıç adı · sonuç etiketi",
                     fieldModifier = Modifier.testTag("route-origin-input"),
-                    enabled = !routeLoading,
+                    enabled = !routeLoading && !placeLookupLoading,
                 )
                 Spacer(Modifier.height(10.dp))
                 VoltaviaTextField(
                     value = destination,
-                    onValueChange = { destination = it; routePlan = null; routeFailure = null; onRoutePlanChanged(null); planRequested = false },
+                    onValueChange = {
+                        destination = it
+                        destinationCoordinate = null
+                        destinationCandidates = emptyList()
+                        placeLookupFailure = null
+                        onStationDestinationEdited()
+                        routeConsent = false
+                        routePlan = null
+                        routeFailure = null
+                        onRoutePlanChanged(null)
+                        planRequested = false
+                    },
                     label = "Varış adı · sonuç etiketi",
                     fieldModifier = Modifier.testTag("route-destination-input"),
-                    enabled = !routeLoading,
+                    enabled = !routeLoading && !placeLookupLoading,
                     isError = samePlace,
                     supportingText = if (samePlace) "Başlangıç ve varış farklı yerler olmalı." else null,
                 )
                 if (supportsOnlineRoutePlanning) {
                     Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = routeConsent, onCheckedChange = { routeConsent = it })
+                    Row(
+                        modifier = Modifier.fillMaxWidth().toggleable(
+                            value = routeConsent,
+                            role = Role.Checkbox,
+                            onValueChange = { routeConsent = it },
+                        ).padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = routeConsent, onCheckedChange = null)
                         Text(
-                            "Rotayı bulmak için bu iki yer adının OpenStreetMap Nominatim'e, bulunan koordinatların OSRM demo servisine gönderilmesini kabul ediyorum.",
+                            if (originCoordinate != null && destinationCoordinate != null) {
+                                "Mevcut konumun ve seçilen istasyonun koordinatları OSRM demo servisine gönderilir."
+                            } else if (originCoordinate != null) {
+                                "Mevcut konumun OSRM demo servisine, varış adı Nominatim'e gönderilir; bulunan koordinat rota için OSRM'e iletilir."
+                            } else if (destinationCoordinate != null) {
+                                "Başlangıç adı OpenStreetMap Nominatim'e; bulunan başlangıç konumu ve seçilen istasyonun koordinatı OSRM demo servisine gönderilir."
+                            } else {
+                                "Bu iki yer adı OpenStreetMap Nominatim'e, bulunan koordinatlar OSRM demo servisine gönderilir."
+                            },
                             color = colors.onSurfaceVariant,
                             fontSize = 12.sp,
                             lineHeight = 17.sp,
+                            modifier = Modifier.weight(1f),
                         )
+                    }
+                    Text(
+                        "Yalnızca genel yer adları kullan. Ev adresi veya kişisel/gizli bilgi gönderme; bu herkese açık servisler demo amaçlıdır.",
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(start = 12.dp),
+                    )
+                    if (originCoordinate == null || destinationCoordinate == null) {
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    placeLookupLoading = true
+                                    placeLookupFailure = null
+                                    if (originCoordinate == null) originCandidates = emptyList()
+                                    if (destinationCoordinate == null) destinationCandidates = emptyList()
+                                    try {
+                                        if (originCoordinate == null) {
+                                            when (val result = resolveRoutePlaceCandidates(origin)) {
+                                                is RoutePlaceSearchResult.Found -> originCandidates = result.candidates
+                                                is RoutePlaceSearchResult.Failure -> placeLookupFailure = result.reason
+                                            }
+                                        }
+                                        if (destinationCoordinate == null && placeLookupFailure == null) {
+                                            when (val result = resolveRoutePlaceCandidates(destination)) {
+                                                is RoutePlaceSearchResult.Found -> destinationCandidates = result.candidates
+                                                is RoutePlaceSearchResult.Failure -> placeLookupFailure = result.reason
+                                            }
+                                        }
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        placeLookupFailure = RoutePlanningFailure.NetworkUnavailable
+                                    } finally {
+                                        placeLookupLoading = false
+                                    }
+                                }
+                            },
+                            enabled = routeConsent && routePlacesValid && !placeLookupLoading && !routeLoading,
+                            modifier = Modifier.fillMaxWidth().testTag("route-resolve-place-candidates"),
+                        ) {
+                            Text(if (placeLookupLoading) "Yer eşleşmeleri aranıyor…" else "Konum eşleşmelerini bul")
+                        }
+                        Text(
+                            "Rota çizilmeden önce başlangıç ve varış eşleşmesini sen seçersin.",
+                            color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        placeLookupFailure?.let { failure ->
+                            Text(routeFailureMessage(failure), color = colors.error, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (originCandidates.isNotEmpty()) {
+                            Text("Başlangıç eşleşmeleri", color = colors.onSurface, fontWeight = FontWeight.SemiBold)
+                            originCandidates.forEachIndexed { index, candidate ->
+                                OutlinedButton(
+                                    onClick = {
+                                        origin = candidate.displayName
+                                        originCoordinate = candidate.coordinate
+                                        originCandidates = emptyList()
+                                        routePlan = null
+                                        onRoutePlanChanged(null)
+                                        planRequested = false
+                                    },
+                                    modifier = Modifier.fillMaxWidth().testTag("route-origin-candidate-$index"),
+                                ) { Text(candidate.displayName, maxLines = 2) }
+                            }
+                        }
+                        if (destinationCandidates.isNotEmpty()) {
+                            Text("Varış eşleşmeleri", color = colors.onSurface, fontWeight = FontWeight.SemiBold)
+                            destinationCandidates.forEachIndexed { index, candidate ->
+                                OutlinedButton(
+                                    onClick = {
+                                        destination = candidate.displayName
+                                        destinationCoordinate = candidate.coordinate
+                                        destinationCandidates = emptyList()
+                                        onStationDestinationEdited()
+                                        routePlan = null
+                                        onRoutePlanChanged(null)
+                                        planRequested = false
+                                    },
+                                    modifier = Modifier.fillMaxWidth().testTag("route-destination-candidate-$index"),
+                                ) { Text(candidate.displayName, maxLines = 2) }
+                            }
+                        }
+                        if (originCandidates.isNotEmpty() || destinationCandidates.isNotEmpty()) {
+                            Text(
+                                "Adres eşleşmeleri © OpenStreetMap contributors · Nominatim",
+                                color = colors.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(16.dp))
@@ -228,15 +409,17 @@ fun RoutePlannerScreen(
                             scope.launch {
                                 routeLoading = true
                                 routeFailure = null
-                                routePlan = null
-                                onRoutePlanChanged(null)
+                                routeSaveFailed = false
                                 planRequested = false
                                 try {
-                                    when (val result = planDrivingRoute(origin, destination)) {
+                                    when (val result = planDrivingRoute(origin, destination, destinationCoordinate, originCoordinate)) {
                                         is RoutePlanningResult.Success -> {
-                                            routePlan = result.plan
-                                            onRoutePlanChanged(result.plan)
-                                            planRequested = true
+                                            if (onSaveRoutePlan(result.plan)) {
+                                                routePlan = result.plan
+                                                planRequested = true
+                                            } else {
+                                                routeSaveFailed = true
+                                            }
                                         }
                                         is RoutePlanningResult.Failure -> routeFailure = result.reason
                                     }
@@ -249,7 +432,7 @@ fun RoutePlannerScreen(
                                 }
                             }
                         },
-                        enabled = routeConsent && routePlacesValid && !routeLoading,
+                        enabled = routeConsent && routePlacesValid && originCoordinate != null && destinationCoordinate != null && !routeLoading,
                         modifier = Modifier.fillMaxWidth().height(50.dp),
                         shape = RoundedCornerShape(15.dp),
                     ) {
@@ -260,6 +443,15 @@ fun RoutePlannerScreen(
                         Text(
                             routeFailureMessage(failure),
                             color = if (failure == RoutePlanningFailure.UnsupportedPlatform) colors.tertiary else colors.error,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                        )
+                    }
+                    if (routeSaveFailed) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Rota bulundu fakat kaydedilemedi. Önceki kayıt korunuyor; tekrar deneyebilirsin.",
+                            color = colors.error,
                             fontSize = 12.sp,
                             lineHeight = 17.sp,
                         )
@@ -353,8 +545,14 @@ fun RoutePlannerScreen(
     }
 }
 
+private val GeoCoordinateSaver = listSaver<GeoCoordinate?, Double>(
+    save = { coordinate -> coordinate?.let { listOf(it.latitude, it.longitude) } ?: emptyList() },
+    restore = { values -> if (values.size == 2) GeoCoordinate(values[0], values[1]) else null },
+)
+
 private fun routeFailureMessage(failure: RoutePlanningFailure): String = when (failure) {
     RoutePlanningFailure.InvalidInput -> "Başlangıç ve varış için farklı, en az iki karakterli yer adları gir."
+    RoutePlanningFailure.PlaceNotFound -> "Bu adla eşleşen yer bulunamadı. Daha açık bir il, ilçe veya adres adı dene."
     RoutePlanningFailure.OriginNotFound -> "Başlangıç yeri bulunamadı. Daha açık bir il/ilçe adı dene."
     RoutePlanningFailure.DestinationNotFound -> "Varış yeri bulunamadı. Daha açık bir il/ilçe adı dene."
     RoutePlanningFailure.NoRoadRoute -> "Bu iki yer arasında yol rotası bulunamadı."

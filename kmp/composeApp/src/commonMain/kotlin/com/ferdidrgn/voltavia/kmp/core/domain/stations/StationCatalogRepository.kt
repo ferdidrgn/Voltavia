@@ -9,7 +9,7 @@ data class StationCatalogSnapshot(
     val isDemoData: Boolean,
     val fetchedAtEpochMillis: Long? = null,
     val notice: String? = null,
-    /** Non-null when an online refresh failed and the packaged catalog is shown instead. */
+    /** Non-null when an online refresh failed; the notice explains which prior source is still shown. */
     val refreshWarning: String? = null,
     /** Earliest time a throttled online refresh may be attempted again. */
     val refreshRetryAfterEpochMillis: Long? = null,

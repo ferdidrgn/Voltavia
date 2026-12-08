@@ -28,9 +28,11 @@ These project rules distill the selected KMP, Compose, product design, and motio
 ## Material 3 and visual design
 
 - Use Material 3 color roles, typography, and component behavior as the foundation. Keep body text, labels, and actions readable against every surface.
-- Prefer a calm, bright surface hierarchy with clear spacing and a small, consistent accent palette. Keep primary actions easy to locate.
+- Prefer a legible, bright or dark surface hierarchy with clear spacing and a compact but expressive accent palette. Use photo-led editorial composition and deliberate asymmetry on brand moments; keep dense data areas calm and readable. Keep primary actions easy to locate.
 - Use glass effects selectively on floating controls or overlays. Keep the surface behind the glass legible; preserve an opaque fallback and sufficient contrast.
-- Avoid decorative gradients, glow, shimmer, and animation unless they communicate state or make an interaction easier to understand.
+- Use gradients, fine edge light, and restrained glow when they reinforce the EV energy/route motif or identify a primary action. Avoid decorative shimmer and animation; motion must communicate state, continuity, or interaction feedback.
+- Do not force every screen into a centered stack, identical card grid, or repeated pill controls. Use the Voltavia visual-language screen recipes for home, onboarding, map, detail, and theme selection. Keep each viewport to one focal image/plane and one primary action.
+- Charging progress visuals must be driven by a verified provider state or explicitly labeled as a local example/demo; never imply live vehicle telemetry or an operational charging session without an authorized integration.
 - Use touch targets of at least 48dp, support text scaling, and provide semantic labels for icon-only controls.
 
 ## Motion and implementation review

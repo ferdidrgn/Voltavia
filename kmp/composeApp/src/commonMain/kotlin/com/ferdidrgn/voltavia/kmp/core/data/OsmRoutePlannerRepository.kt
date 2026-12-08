@@ -2,6 +2,8 @@ package com.ferdidrgn.voltavia.kmp.core.data
 
 import com.ferdidrgn.voltavia.kmp.core.domain.route.DrivingRoutePlan
 import com.ferdidrgn.voltavia.kmp.core.domain.route.GeoCoordinate
+import com.ferdidrgn.voltavia.kmp.core.domain.route.RoutePlaceCandidate
+import com.ferdidrgn.voltavia.kmp.core.domain.route.RoutePlaceSearchResult
 import com.ferdidrgn.voltavia.kmp.core.domain.route.RoutePlannerRepository
 import com.ferdidrgn.voltavia.kmp.core.domain.route.RoutePlanningFailure
 import com.ferdidrgn.voltavia.kmp.core.domain.route.RoutePlanningResult
@@ -25,16 +27,33 @@ class OsmRoutePlannerRepository(
     private val wait: suspend (Long) -> Unit = ::delay,
 ) : RoutePlannerRepository {
     private val requestMutex = Mutex()
-    private val geocodeCache = mutableMapOf<String, GeoCoordinate>()
+    private val geocodeCache = mutableMapOf<String, List<RoutePlaceCandidate>>()
     private var lastGeocodeRequestAt = 0L
+    private var lastRouteRequestAt: Long? = null
 
     override suspend fun planDrivingRoute(origin: String, destination: String): RoutePlanningResult =
+        planDrivingRoute(origin, destination, null)
+
+    override suspend fun planDrivingRoute(
+        origin: String,
+        destination: String,
+        destinationCoordinate: GeoCoordinate?,
+        originCoordinate: GeoCoordinate?,
+    ): RoutePlanningResult =
         requestMutex.withLock {
             try {
-                val originPoint = geocode(origin)
-                    ?: return@withLock RoutePlanningResult.Failure(RoutePlanningFailure.OriginNotFound)
-                val destinationPoint = geocode(destination)
-                    ?: return@withLock RoutePlanningResult.Failure(RoutePlanningFailure.DestinationNotFound)
+                // Route planning accepts only coordinates already selected by the user,
+                // the device location, or a station marker. Never silently route to
+                // Nominatim's first text match.
+                val originPoint = originCoordinate
+                    ?: return@withLock RoutePlanningResult.Failure(RoutePlanningFailure.InvalidInput)
+                val destinationPoint = destinationCoordinate
+                    ?: return@withLock RoutePlanningResult.Failure(RoutePlanningFailure.InvalidInput)
+                val previousRouteRequestAt = lastRouteRequestAt
+                val routeWaitMillis = previousRouteRequestAt?.let {
+                    MIN_ROUTE_REQUEST_INTERVAL_MILLIS - (nowMillis() - it)
+                } ?: 0L
+                if (routeWaitMillis > 0) wait(routeWaitMillis)
                 val routeUrl = buildString {
                     append(OSRM_ROUTE_ENDPOINT)
                     append("/route/v1/driving/")
@@ -47,6 +66,7 @@ class OsmRoutePlannerRepository(
                     append(destinationPoint.latitude)
                     append("?overview=full&geometries=geojson&steps=false")
                 }
+                lastRouteRequestAt = nowMillis()
                 val response = request(routeUrl)
                 if (response.statusCode == 429) {
                     return@withLock RoutePlanningResult.Failure(RoutePlanningFailure.RateLimited)
@@ -104,23 +124,49 @@ class OsmRoutePlannerRepository(
             }
         }
 
-    private suspend fun geocode(place: String): GeoCoordinate? {
+    override suspend fun resolvePlaceCandidates(query: String): RoutePlaceSearchResult =
+        requestMutex.withLock {
+            try {
+                val candidates = geocodeCandidates(query)
+                if (candidates.isEmpty()) RoutePlaceSearchResult.Failure(RoutePlanningFailure.PlaceNotFound)
+                else RoutePlaceSearchResult.Found(candidates)
+            } catch (_: RoutingPlatformUnavailableException) {
+                RoutePlaceSearchResult.Failure(RoutePlanningFailure.UnsupportedPlatform)
+            } catch (_: RouteProviderRateLimitedException) {
+                RoutePlaceSearchResult.Failure(RoutePlanningFailure.RateLimited)
+            } catch (_: RouteProviderNetworkException) {
+                RoutePlaceSearchResult.Failure(RoutePlanningFailure.NetworkUnavailable)
+            } catch (_: SerializationException) {
+                RoutePlaceSearchResult.Failure(RoutePlanningFailure.InvalidProviderResponse)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                RoutePlaceSearchResult.Failure(RoutePlanningFailure.NetworkUnavailable)
+            }
+        }
+
+    private suspend fun geocodeCandidates(place: String): List<RoutePlaceCandidate> {
         val cacheKey = place.trim().lowercase()
         geocodeCache[cacheKey]?.let { return it }
         val remainingDelay = MIN_GEOCODE_INTERVAL_MILLIS - (nowMillis() - lastGeocodeRequestAt)
         if (lastGeocodeRequestAt > 0 && remainingDelay > 0) wait(remainingDelay)
-        val url = "$NOMINATIM_SEARCH_ENDPOINT?format=jsonv2&limit=1&q=${encodeQuery(place)}"
+        val url = "$NOMINATIM_SEARCH_ENDPOINT?format=jsonv2&limit=5&q=${encodeQuery(place)}"
         lastGeocodeRequestAt = nowMillis()
         val response = request(url)
         if (response.statusCode == 429) throw RouteProviderRateLimitedException()
         if (response.statusCode !in 200..299) throw RouteProviderNetworkException()
-        val first = Json.parseToJsonElement(response.body).jsonArray.firstOrNull()?.jsonObject ?: return null
-        val latitude = first["lat"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: return null
-        val longitude = first["lon"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: return null
-        val coordinate = runCatching { GeoCoordinate(latitude, longitude) }.getOrNull() ?: return null
+        val candidates = Json.parseToJsonElement(response.body).jsonArray.mapNotNull { row ->
+            val item = row.jsonObject
+            val displayName = item["display_name"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }
+                ?: return@mapNotNull null
+            val latitude = item["lat"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: return@mapNotNull null
+            val longitude = item["lon"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: return@mapNotNull null
+            val coordinate = runCatching { GeoCoordinate(latitude, longitude) }.getOrNull() ?: return@mapNotNull null
+            RoutePlaceCandidate(displayName, coordinate)
+        }.distinctBy { it.coordinate }.take(MAX_GEOCODE_CANDIDATES)
         if (geocodeCache.size >= MAX_GEOCODE_CACHE_SIZE) geocodeCache.clear()
-        geocodeCache[cacheKey] = coordinate
-        return coordinate
+        geocodeCache[cacheKey] = candidates
+        return candidates
     }
 
     private fun encodeQuery(value: String): String = buildString {
@@ -154,7 +200,9 @@ class OsmRoutePlannerRepository(
         const val NOMINATIM_SEARCH_ENDPOINT = "https://nominatim.openstreetmap.org/search"
         const val OSRM_ROUTE_ENDPOINT = "https://router.project-osrm.org"
         const val MIN_GEOCODE_INTERVAL_MILLIS = 1_100L
+        const val MIN_ROUTE_REQUEST_INTERVAL_MILLIS = 1_100L
         const val MAX_GEOCODE_CACHE_SIZE = 100
+        const val MAX_GEOCODE_CANDIDATES = 5
         const val MAX_ROUTE_COORDINATES = 1_000
         const val HEX = "0123456789ABCDEF"
     }

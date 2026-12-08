@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
@@ -49,6 +50,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+/** Brand action colors used for Voltavia's primary energy and discovery actions. */
+val VoltaviaElectricLime = Color(0xFFD8FF3F)
+val VoltaviaElectricInk = Color(0xFF17251A)
+val LocalVoltaviaReduceMotionEnabled = compositionLocalOf { false }
 
 /** Voltavia's editorial type scale: confident headings, calm body copy, legible metrics. */
 private val VoltaviaTypography = Typography(
@@ -291,6 +297,7 @@ fun VoltaviaTheme(
     darkMode: Boolean = preset.isDark,
     accentOverride: Color? = null,
     textScale: Float = 1f,
+    reduceMotion: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -302,6 +309,7 @@ fun VoltaviaTheme(
         // narrow screen. Add the app's 0–30% increment instead, while keeping
         // the system scale intact when the app preference is Standard.
         LocalDensity provides Density(density.density, combineFontScales(density.fontScale, safeTextScale)),
+        LocalVoltaviaReduceMotionEnabled provides reduceMotion,
     ) {
         MaterialTheme(
             colorScheme = preset.colorScheme(darkMode, accentOverride),

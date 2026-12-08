@@ -13,7 +13,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-enum class VoltaviaIconKind { Home, MapPin, MyLocation, Bolt, Route, Car, Profile, Search, Filter, Close, Sun, Refresh, ChevronRight, Back, Fullscreen, Favorite, FavoriteSelected }
+enum class VoltaviaIconKind { Home, MapPin, MyLocation, Bolt, Route, Car, Profile, Search, Filter, Close, Sun, Refresh, ChevronRight, Back, Fullscreen, Favorite, FavoriteSelected, Bell }
 
 /** Small platform-independent outline icons for shared Android and Wasm UI. */
 @Composable
@@ -85,6 +85,18 @@ fun VoltaviaIcon(
             VoltaviaIconKind.FavoriteSelected -> {
                 val heart = Path().apply { moveTo(12f*u,20f*u); cubicTo(10f*u,18f*u,3f*u,13f*u,3f*u,8f*u); cubicTo(3f*u,3f*u,9f*u,2f*u,12f*u,7f*u); cubicTo(15f*u,2f*u,21f*u,3f*u,21f*u,8f*u); cubicTo(21f*u,13f*u,14f*u,18f*u,12f*u,20f*u); close() }
                 drawPath(heart, tint)
+            }
+            VoltaviaIconKind.Bell -> {
+                path {
+                    moveTo(5f*u,17f*u)
+                    cubicTo(6.8f*u,15f*u,6.2f*u,12f*u,6.7f*u,8f*u)
+                    cubicTo(7.1f*u,4.8f*u,9.1f*u,3f*u,12f*u,3f*u)
+                    cubicTo(14.9f*u,3f*u,16.9f*u,4.8f*u,17.3f*u,8f*u)
+                    cubicTo(17.8f*u,12f*u,17.2f*u,15f*u,19f*u,17f*u)
+                    lineTo(5f*u,17f*u)
+                }
+                line(9f,19f,15f,19f)
+                circle(12f,21f,1f)
             }
         }
     }

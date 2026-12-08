@@ -5,6 +5,7 @@ import com.ferdidrgn.voltavia.kmp.core.domain.route.GeoCoordinate
 import com.ferdidrgn.voltavia.kmp.core.domain.route.PlanDrivingRoute
 import com.ferdidrgn.voltavia.kmp.core.domain.route.RoutePlanningFailure
 import com.ferdidrgn.voltavia.kmp.core.domain.route.RoutePlanningResult
+import com.ferdidrgn.voltavia.kmp.core.domain.route.RoutePlaceSearchResult
 import com.ferdidrgn.voltavia.kmp.core.domain.route.RoutePlannerRepository
 import com.ferdidrgn.voltavia.kmp.core.domain.route.estimateRouteEnergy
 import com.ferdidrgn.voltavia.kmp.core.model.AvailabilityStatus
@@ -98,6 +99,45 @@ class CoreFlowRegressionTest {
     }
 
     @Test
+    fun persistedFavoriteTogglesUseLatestStateAndUndoInOrder() {
+        val holder = StationDiscoveryStateHolder()
+        val persisted = mutableListOf<Set<String>>()
+        val persist: suspend (Set<String>) -> Unit = { persisted += it }
+
+        runSuspend { holder.toggleFavoritePersisted("station-1", persist) }
+        runSuspend { holder.toggleFavoritePersisted("station-1", persist) }
+
+        assertEquals(listOf(setOf("station-1"), emptySet()), persisted)
+        assertEquals(emptySet(), holder.state.value.favoriteIds)
+    }
+
+    @Test
+    fun logicalFavoriteToggleRemovesLegacyMatchedIdsAtomically() {
+        val holder = StationDiscoveryStateHolder(
+            StationDiscoveryState(favoriteIds = setOf("osm:node:741", "epdk:42", "epdk:99")),
+        )
+        val persisted = mutableListOf<Set<String>>()
+
+        runSuspend { holder.toggleFavoritesPersisted(setOf("osm:node:741", "epdk:42")) { persisted += it } }
+
+        assertEquals(listOf(setOf("epdk:99")), persisted)
+        assertEquals(setOf("epdk:99"), holder.state.value.favoriteIds)
+    }
+
+    @Test
+    fun failedFavoritePersistenceDoesNotPublishAnUnsavedChange() {
+        val holder = StationDiscoveryStateHolder()
+        val result = runCatching {
+            runSuspend {
+                holder.toggleFavoritePersisted("station-1") { error("disk unavailable") }
+            }
+        }
+
+        assertTrue(result.isFailure)
+        assertEquals(emptySet(), holder.state.value.favoriteIds)
+    }
+
+    @Test
     fun discoveryPreferencesRestoreValidatedRadius() {
         val restored = reduceStationDiscoveryState(
             StationDiscoveryState(),
@@ -181,8 +221,8 @@ class CoreFlowRegressionTest {
             request = { url ->
                 requestedUrls += url
                 when (requestedUrls.size) {
-                    1 -> RouteHttpResponse(200, """[{"lat":"41.0","lon":"29.0"}]""")
-                    2 -> RouteHttpResponse(200, """[{"lat":"40.0","lon":"30.0"}]""")
+                    1 -> RouteHttpResponse(200, """[{"display_name":"Istanbul, Türkiye","lat":"41.0","lon":"29.0"}]""")
+                    2 -> RouteHttpResponse(200, """[{"display_name":"Ankara, Türkiye","lat":"40.0","lon":"30.0"}]""")
                     else -> RouteHttpResponse(
                         200,
                         """{"code":"Ok","routes":[{"distance":25000,"duration":1800,"geometry":{"type":"LineString","coordinates":[[29.0,41.0],[29.5,40.5],[30.0,40.0]]}}]}""",
@@ -193,7 +233,20 @@ class CoreFlowRegressionTest {
             wait = { waits += it },
         )
 
-        val result = runSuspend { repository.planDrivingRoute("İstanbul", "Ankara") }
+        val originCandidates = assertIs<RoutePlaceSearchResult.Found>(
+            runSuspend { repository.resolvePlaceCandidates("İstanbul") },
+        ).candidates
+        val destinationCandidates = assertIs<RoutePlaceSearchResult.Found>(
+            runSuspend { repository.resolvePlaceCandidates("Ankara") },
+        ).candidates
+        val result = runSuspend {
+            repository.planDrivingRoute(
+                "İstanbul",
+                "Ankara",
+                destinationCoordinate = destinationCandidates.first().coordinate,
+                originCoordinate = originCandidates.first().coordinate,
+            )
+        }
 
         val route = assertIs<RoutePlanningResult.Success>(result).plan
         assertEquals(25.0, route.distanceKm)

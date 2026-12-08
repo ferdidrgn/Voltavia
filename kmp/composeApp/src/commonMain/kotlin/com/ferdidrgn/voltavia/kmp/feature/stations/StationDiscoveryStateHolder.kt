@@ -4,6 +4,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import com.ferdidrgn.voltavia.kmp.feature.stations.domain.toggleStationFavorite
 
 data class StationDiscoveryState(
     val query: String = "",
@@ -70,9 +73,40 @@ fun reduceStationDiscoveryState(
 /** MVI state holder shared by the map, station list, and home summary. */
 class StationDiscoveryStateHolder(initialState: StationDiscoveryState = StationDiscoveryState()) {
     private val _state = MutableStateFlow(initialState)
+    private val favoriteMutationMutex = Mutex()
     val state: StateFlow<StationDiscoveryState> = _state.asStateFlow()
 
     fun dispatch(action: StationDiscoveryAction) {
         _state.update { current -> reduceStationDiscoveryState(current, action) }
+    }
+
+    /** Serialize favorite writes and derive each mutation from the latest applied state. */
+    suspend fun updateFavoritesPersisted(
+        persist: suspend (Set<String>) -> Unit,
+        transform: (Set<String>) -> Set<String>,
+    ): Set<String> = favoriteMutationMutex.withLock {
+        val current = _state.value.favoriteIds
+        val updated = transform(current)
+        if (updated != current) {
+            persist(updated)
+            dispatch(StationDiscoveryAction.FavoritesChanged(updated))
+        }
+        updated
+    }
+
+    suspend fun toggleFavoritePersisted(
+        stationId: String,
+        persist: suspend (Set<String>) -> Unit,
+    ): Set<String> = toggleFavoritesPersisted(setOf(stationId), persist)
+
+    /** Toggle a logical favorite represented by one or several source IDs as one atomic mutation. */
+    suspend fun toggleFavoritesPersisted(
+        stationIds: Set<String>,
+        persist: suspend (Set<String>) -> Unit,
+    ): Set<String> {
+        require(stationIds.isNotEmpty())
+        return updateFavoritesPersisted(persist) { current ->
+            if (stationIds.any { it in current }) current - stationIds else current + stationIds
+        }
     }
 }

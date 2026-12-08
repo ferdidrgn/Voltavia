@@ -40,6 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
@@ -53,6 +55,7 @@ import com.ferdidrgn.voltavia.kmp.core.model.AvailabilityStatus
 import com.ferdidrgn.voltavia.kmp.core.model.ChargingStation
 import com.ferdidrgn.voltavia.kmp.core.model.NearbyCommunityNotice
 import com.ferdidrgn.voltavia.kmp.core.model.NoticeTone
+import com.ferdidrgn.voltavia.kmp.core.data.StationFilterProfile
 import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaCard
 import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaIcon
 import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaIconKind
@@ -62,6 +65,15 @@ import com.ferdidrgn.voltavia.kmp.core.domain.operator.isKnownOperatorName
 import com.ferdidrgn.voltavia.kmp.core.domain.operator.summarizeOperators
 
 private val stationFilters = listOf("Tümü", "Hızlı şarj", "Güç ≥ 100 kW", "Güç ≥ 150 kW", "Araç uyumlu", "Uygun", "Favoriler")
+
+private fun profileSummary(profile: StationFilterProfile): String = buildList {
+    if (profile.query.isNotBlank()) add("“${profile.query}”")
+    if (profile.filter != "Tümü") add(profile.filter)
+    profile.operatorName?.let(::add)
+    profile.connector?.let(::add)
+    profile.city?.let { city -> add(profile.district?.let { "$city · $it" } ?: city) }
+    profile.radiusKm?.let { add("${it.toInt()} km") }
+}.ifEmpty { listOf("Filtresiz arama") }.joinToString(" · ")
 
 @Composable
 fun StationsScreen(
@@ -74,6 +86,8 @@ fun StationsScreen(
     selectedFilter: String,
     selectedOperator: String?,
     vehicleConnector: String,
+    vehicleProfileConfigured: Boolean,
+    onOpenVehicle: () -> Unit,
     selectedConnector: String?,
     selectedRadiusKm: Double?,
     selectedCity: String?,
@@ -92,6 +106,14 @@ fun StationsScreen(
     onSearchFocusHandled: () -> Unit,
     onRetryCatalog: () -> Unit,
     favoriteIds: Set<String>,
+    favoriteCount: Int,
+    favoriteSnapshotsNeedRecovery: Boolean = false,
+    onOpenMap: () -> Unit,
+    filterProfiles: List<StationFilterProfile>,
+    filterProfilesNeedRecovery: Boolean = false,
+    onApplyFilterProfile: (StationFilterProfile) -> Unit,
+    onSaveFilterProfile: (name: String, replaceName: String?) -> Unit,
+    onDeleteFilterProfile: (String) -> Unit,
     onQueryChange: (String) -> Unit,
     onFilterChange: (String) -> Unit,
     onOperatorChange: (String?) -> Unit,
@@ -104,6 +126,7 @@ fun StationsScreen(
     onToggleFavorite: (ChargingStation) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val stackTextActions = LocalDensity.current.fontScale >= 1.3f || LocalConfiguration.current.screenWidthDp <= 360
     val hasPowerData = remember(regionStations) { regionStations.any { it.powerKw != null } }
     val connectorOptions = remember(regionStations) {
         regionStations.flatMap { it.connectors }
@@ -123,6 +146,10 @@ fun StationsScreen(
     val searchFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
     var showRegionDialog by remember { mutableStateOf(false) }
+    var showProfilesDialog by remember { mutableStateOf(false) }
+    var profileName by remember { mutableStateOf("") }
+    var editingProfileName by remember { mutableStateOf<String?>(null) }
+    var showProfileNameDialog by remember { mutableStateOf(false) }
     LaunchedEffect(focusSearchOnEnter) {
         if (focusSearchOnEnter) {
             try {
@@ -149,6 +176,63 @@ fun StationsScreen(
             },
         )
     }
+    if (showProfileNameDialog) {
+        AlertDialog(
+            onDismissRequest = { showProfileNameDialog = false; editingProfileName = null },
+            title = { Text(if (editingProfileName == null) "Filtreleri kaydet" else "Profili yeniden adlandır") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Arama ve seçili filtreler bu cihazda saklanır; harita ve listede birlikte uygulanır.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    VoltaviaTextField(value = profileName, onValueChange = { profileName = it.take(40) }, label = "Profil adı")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = profileName.trim().isNotEmpty(),
+                    onClick = {
+                        onSaveFilterProfile(profileName.trim(), editingProfileName)
+                        showProfileNameDialog = false
+                        editingProfileName = null
+                    },
+                ) { Text("Kaydet") }
+            },
+            dismissButton = { TextButton(onClick = { showProfileNameDialog = false; editingProfileName = null }) { Text("Vazgeç") } },
+        )
+    }
+    if (showProfilesDialog) {
+        AlertDialog(
+            onDismissRequest = { showProfilesDialog = false },
+            title = { Text("Kayıtlı aramalar") },
+            text = {
+                if (filterProfilesNeedRecovery) Text("Kaydedilmiş arama verisi okunamadı. Üzerine yazmamak için kayıt ve silme işlemleri durduruldu.")
+                else if (filterProfiles.isEmpty()) Text("Henüz kaydedilmiş arama yok.")
+                else Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    filterProfiles.forEach { profile ->
+                        Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(16.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                                Text(profile.name, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                                Text(profileSummary(profile), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (stackTextActions) {
+                                    Column(horizontalAlignment = Alignment.Start) {
+                                        TextButton(onClick = { onApplyFilterProfile(profile); showProfilesDialog = false }) { Text("Uygula") }
+                                        TextButton(onClick = { profileName = profile.name; editingProfileName = profile.name; showProfileNameDialog = true }) { Text("Adını değiştir") }
+                                        TextButton(onClick = { onDeleteFilterProfile(profile.name) }) { Text("Sil", color = MaterialTheme.colorScheme.error) }
+                                    }
+                                } else {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        TextButton(onClick = { onApplyFilterProfile(profile); showProfilesDialog = false }) { Text("Uygula") }
+                                        TextButton(onClick = { profileName = profile.name; editingProfileName = profile.name; showProfileNameDialog = true }) { Text("Adını değiştir") }
+                                        TextButton(onClick = { onDeleteFilterProfile(profile.name) }) { Text("Sil", color = MaterialTheme.colorScheme.error) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showProfilesDialog = false }) { Text("Kapat") } },
+        )
+    }
     LazyColumn(
         modifier = modifier.fillMaxSize().imePadding().windowInsetsPadding(WindowInsets.statusBars).testTag("stations-list-scroll"),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 18.dp),
@@ -159,6 +243,43 @@ fun StationsScreen(
         Text("İstasyonlar", color = MaterialTheme.colorScheme.onSurface, fontSize = 27.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(4.dp))
         Text("Aracına uyan şarj noktalarını keşfet.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+        Spacer(Modifier.height(8.dp))
+        if (favoriteSnapshotsNeedRecovery && selectedFilter == "Favoriler") {
+            Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(14.dp)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Bazı favori ayrıntıları okunamadı", color = MaterialTheme.colorScheme.onErrorContainer, fontWeight = FontWeight.SemiBold)
+                    Text("Favori kimliklerin korunuyor. Kaydedilmiş harita kopyası bozuk olduğu için veriyi değiştirmedim; haritayı açıp konumunu seçerek tekrar ara.", color = MaterialTheme.colorScheme.onErrorContainer, fontSize = 12.sp)
+                    TextButton(onClick = onOpenMap) { Text("Haritayı aç") }
+                }
+            }
+        }
+        if (stackTextActions) {
+            Column(horizontalAlignment = Alignment.Start) {
+                TextButton(enabled = !filterProfilesNeedRecovery, onClick = { profileName = ""; editingProfileName = null; showProfileNameDialog = true }) { Text("＋ Bu aramayı kaydet") }
+                if (filterProfiles.isNotEmpty() || filterProfilesNeedRecovery) {
+                    TextButton(onClick = { showProfilesDialog = true }) {
+                        Text(if (filterProfilesNeedRecovery) "Kayıtlı arama verisi" else "Kayıtlı aramalar · ${filterProfiles.size}")
+                    }
+                }
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(enabled = !filterProfilesNeedRecovery, onClick = { profileName = ""; editingProfileName = null; showProfileNameDialog = true }) { Text("＋ Bu aramayı kaydet") }
+                if (filterProfiles.isNotEmpty() || filterProfilesNeedRecovery) {
+                    TextButton(onClick = { showProfilesDialog = true }) {
+                        Text(if (filterProfilesNeedRecovery) "Kayıtlı arama verisi" else "Kayıtlı aramalar · ${filterProfiles.size}")
+                    }
+                }
+            }
+        }
+        if (filterProfilesNeedRecovery) {
+            Spacer(Modifier.height(8.dp))
+            Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(14.dp)) {
+                Text("Kayıtlı aramalar okunamıyor. Veri kaybını önlemek için düzenleme ve silme kapatıldı.",
+                    color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 11.dp))
+            }
+        }
         if (nearbyLoading || nearbyStationCount > 0 || nearbyNotice != null) {
             Spacer(Modifier.height(8.dp))
             Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(14.dp)) {
@@ -207,18 +328,32 @@ fun StationsScreen(
             leadingIcon = VoltaviaIconKind.Search,
         )
         Spacer(Modifier.height(10.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).semantics {
+            contentDescription = "İstasyon filtreleri, yatay kaydırılabilir"
+        }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             stationFilters.forEach { filter ->
                 FilterChip(
                     selected = selectedFilter == filter,
                     onClick = { onFilterChange(filter) },
                     enabled = when (filter) {
                         "Hızlı şarj", "Güç ≥ 100 kW", "Güç ≥ 150 kW" -> hasPowerData
+                        "Araç uyumlu" -> vehicleProfileConfigured
                         "Uygun" -> availabilityFilterEnabled
                         else -> true
                     },
                     label = { Text(filter) },
                 )
+            }
+        }
+        if (!vehicleProfileConfigured) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Araç soketini ayarlamadan uyumluluk doğrulanamaz.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onOpenVehicle) { Text("Araç ekle") }
             }
         }
         if (!hasPowerData && !catalogLoading && !catalogLoadFailed) {
@@ -247,7 +382,9 @@ fun StationsScreen(
             )
         }
         Spacer(Modifier.height(4.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).semantics {
+            contentDescription = "Mesafe filtreleri, yatay kaydırılabilir"
+        }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (stations.any { it.distanceKm != null }) {
                 listOf("Yakına göre", "En güçlü").forEach { sort ->
                     FilterChip(selected = sortMode == sort, onClick = { onSortChange(sort) }, label = { Text(sort) })
@@ -273,7 +410,9 @@ fun StationsScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 12.sp,
         )
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).semantics {
+            contentDescription = "Soket filtreleri, yatay kaydırılabilir"
+        }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(null, 5.0, 15.0, 30.0).forEach { radius ->
                 FilterChip(
                     selected = selectedRadiusKm == radius,
@@ -345,9 +484,16 @@ fun StationsScreen(
                 TextButton(onClick = onRetryCatalog) { Text("Yeniden dene") }
             } }
         } else if (stations.isEmpty()) {
-            item(key = "stations-empty", contentType = "stations-state") { EmptyStationsState(query = query, onClear = {
+            item(key = "stations-empty", contentType = "stations-state") { EmptyStationsState(
+                query = query,
+                isFavorites = selectedFilter == "Favoriler",
+                favoriteCount = favoriteCount,
+                hasActiveFilters = query.isNotBlank() || selectedOperator != null || selectedConnector != null ||
+                    selectedRadiusKm != null || selectedCity != null || selectedDistrict != null,
+                onOpenMap = onOpenMap,
+                onClear = {
                 onQueryChange("")
-                onFilterChange("Tümü")
+                if (selectedFilter != "Favoriler") onFilterChange("Tümü")
                 onConnectorChange(null)
                 onOperatorChange(null)
                 onRadiusChange(null)
@@ -472,7 +618,20 @@ internal fun StationListCard(
         modifier = Modifier.fillMaxWidth().semantics {
             val powerLabel = station.powerKw?.let { "${it.toInt()} kilovat" } ?: "güç bilgisi yok"
             val connectorLabel = station.connectors.takeIf { it.isNotEmpty() }?.joinToString() ?: "soket bilgisi yok"
-            contentDescription = "${station.name}, işletmeci ${station.operatorName}, $powerLabel, $connectorLabel, $availabilityLabel"
+            val tariffLabel = station.pricePerKwh?.let { "kilovatsaat başına ${it} lira" } ?: "tarife bilgisi yok"
+            val distanceLabel = station.distanceKm?.let { "${(it * 10).toInt() / 10.0} kilometre uzaklıkta" } ?: "mesafesi bilinmiyor"
+            contentDescription = listOf(
+                station.name,
+                "işletmeci ${station.operatorName}",
+                station.address,
+                powerLabel,
+                connectorLabel,
+                availabilityLabel,
+                tariffLabel,
+                distanceLabel,
+                "kaynak ${station.sourceLabel}",
+                "güncelleme ${station.updatedAtLabel}",
+            ).joinToString(", ")
         }.testTag("station-list-card"),
     ) {
         Column(Modifier.padding(16.dp)) {
@@ -571,18 +730,44 @@ internal fun StatusTag(status: AvailabilityStatus) {
 }
 
 @Composable
-private fun EmptyStationsState(query: String, onClear: () -> Unit) {
+private fun EmptyStationsState(
+    query: String,
+    isFavorites: Boolean,
+    favoriteCount: Int,
+    hasActiveFilters: Boolean,
+    onOpenMap: () -> Unit,
+    onClear: () -> Unit,
+) {
     Column(
         Modifier.fillMaxWidth().padding(vertical = 34.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Aramana uygun nokta yok", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
         Text(
-            if (query.isBlank()) "Filtreleri değiştirip yeniden dene." else "Başka bir şehir, operatör veya istasyon adı dene.",
+            when {
+                isFavorites && favoriteCount == 0 -> "Henüz favori istasyon yok"
+                isFavorites && hasActiveFilters -> "Filtrelere uyan favori yok"
+                isFavorites -> "Favori kayıtların şu an listede görünmüyor"
+                else -> "Aramana uygun nokta yok"
+            },
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            when {
+                isFavorites && favoriteCount == 0 -> "Bir istasyondaki kalp düğmesine dokunarak buraya ekleyebilirsin."
+                isFavorites && hasActiveFilters -> "Arama veya filtreleri değiştir; kayıtlı favorilerin korunuyor."
+                isFavorites -> "$favoriteCount favori kaydı korunuyor; istasyon bilgileri geçici olarak yüklenmemiş olabilir. Haritada yakın çevreyi yenile."
+                query.isBlank() -> "Filtreleri değiştirip yeniden dene."
+                else -> "Başka bir şehir, operatör veya istasyon adı dene."
+            },
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 13.sp,
         )
-        TextButton(onClick = onClear) { Text("Aramayı ve filtreleri temizle") }
+        if (hasActiveFilters || !isFavorites) {
+            TextButton(onClick = onClear) { Text(if (isFavorites) "Filtreleri temizle" else "Aramayı ve filtreleri temizle") }
+        } else if (favoriteCount > 0) {
+            TextButton(onClick = onOpenMap) { Text("Haritayı aç") }
+        }
     }
 }

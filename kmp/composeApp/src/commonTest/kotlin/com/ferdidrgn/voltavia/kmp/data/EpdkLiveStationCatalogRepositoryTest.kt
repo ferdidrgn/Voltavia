@@ -209,7 +209,7 @@ class EpdkLiveStationCatalogRepositoryTest {
         assertEquals(25_000L, restored.fetchedAtEpochMillis)
         assertEquals(0, requestCount)
         assertTrue(restored.sourceLabel.contains("yerel çevrimiçi"))
-        assertTrue(restored.notice.orEmpty().contains("Kaynak yayın zamanı bilinmiyor"))
+        assertTrue(restored.notice.orEmpty().contains("kaynak yayın zamanı bilinmiyor", ignoreCase = true))
     }
 
     @Test

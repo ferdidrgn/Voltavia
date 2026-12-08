@@ -165,6 +165,11 @@ fun MapHomeScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val catalogRefreshStatusLabel = when {
+        catalogSourceLabel.contains("önbellek", ignoreCase = true) -> "Önbellekteki katalog korunuyor"
+        catalogSourceLabel.contains("statik paket", ignoreCase = true) -> "Paket içi katalog gösteriliyor"
+        else -> "Önceki EPDK kataloğu korunuyor"
+    }
     val focusManager = LocalFocusManager.current
     val uriHandler = LocalUriHandler.current
     var retryClockMillis by remember { mutableLongStateOf(currentEpochMillis()) }
@@ -361,7 +366,7 @@ fun MapHomeScreen(
                                 contentDescription = if (mapSummaryLoading) {
                                     "Koordinatlı istasyon sayısı hesaplanıyor."
                                 } else {
-                                    "Filtreyle eşleşen ${mappedStations.size} koordinatlı kayıt; EPDK ${sourceCounts.epdk}, OpenStreetMap ${sourceCounts.osm}, birleşik ${sourceCounts.combined}, diğer ${sourceCounts.other}. Haritada görünen pin sayısı değildir."
+                                "Filtreyle eşleşen ${mappedStations.size} koordinatlı kayıt; EPDK ${sourceCounts.epdk}, OpenStreetMap ${sourceCounts.osm}, birleşik ${sourceCounts.combined}, diğer ${sourceCounts.other}. Katalog kaynağı: $catalogSourceLabel. Haritada görünen pin sayısı değildir."
                                 }
                             },
                         ) {
@@ -371,6 +376,13 @@ fun MapHomeScreen(
                                 else "${mappedStations.size} nokta · $mapRegionLabel",
                                 color = colors.onSurfaceVariant,
                                 style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                "Kaynak · $catalogSourceLabel",
+                                color = colors.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -480,31 +492,53 @@ fun MapHomeScreen(
 
                     LazyRow(
                         modifier = Modifier.fillMaxWidth().testTag("map-quick-filters")
-                            .semantics { contentDescription = "Hızlı istasyon filtreleri" },
-                        horizontalArrangement = Arrangement.spacedBy(0.dp),
+                            .semantics { contentDescription = "Hızlı istasyon filtreleri, yatay kaydırılabilir" },
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         item(key = "filter-all") {
                             QuickFilter("Tümü", selectedQuickFilter == "Tümü", onQuickFilter, value = "Tümü",
-                                modifier = Modifier.fillParentMaxWidth(.2f).testTag("map-filter-all"))
+                                modifier = Modifier.testTag("map-filter-all"))
                         }
                         item(key = "filter-fast") {
                             QuickFilter("Hızlı", selectedQuickFilter == "Hızlı şarj", onQuickFilter, value = "Hızlı", enabled = hasPowerData,
-                                modifier = Modifier.fillParentMaxWidth(.2f).testTag("map-filter-fast"))
+                                modifier = Modifier.testTag("map-filter-fast"))
                         }
                         item(key = "filter-available") {
                             QuickFilter("Uygun", selectedQuickFilter == "Uygun", onQuickFilter, value = "Uygun", enabled = availabilityFilterEnabled,
-                                modifier = Modifier.fillParentMaxWidth(.2f).testTag("map-filter-available"))
+                                modifier = Modifier.testTag("map-filter-available"))
                         }
                         item(key = "filter-vehicle-compatible") {
                             QuickFilter("Araç", selectedQuickFilter == "Araç uyumlu", onQuickFilter, value = "Aracıma uygun",
-                                enabled = regionStations.any { it.connectors.isNotEmpty() },
-                                modifier = Modifier.fillParentMaxWidth(.2f).testTag("map-filter-compatible")
-                                    .semantics { contentDescription = "Aracıma uygun istasyonlar filtresi" })
+                                enabled = vehicleProfileConfigured && regionStations.any { it.connectors.isNotEmpty() },
+                                modifier = Modifier.testTag("map-filter-compatible")
+                                    .semantics {
+                                        contentDescription = if (vehicleProfileConfigured) "Aracıma uygun istasyonlar filtresi"
+                                        else "Araç uyumluluk filtresi kapalı. Önce araç profilini ekle."
+                                    })
                         }
                         item(key = "filter-favorites") {
                             QuickFilter("Favori", selectedQuickFilter == "Favoriler", onQuickFilter, value = "Favoriler",
-                                modifier = Modifier.fillParentMaxWidth(.2f).testTag("map-filter-favorites")
+                                modifier = Modifier.testTag("map-filter-favorites")
                                     .semantics { contentDescription = "Favoriler filtresi, $favoriteCount kayıt" })
+                        }
+                    }
+
+                    if (!vehicleProfileConfigured) {
+                        Surface(
+                            onClick = onOpenVehicle,
+                            color = colors.primaryContainer.copy(alpha = .92f),
+                            contentColor = colors.onPrimaryContainer,
+                            shape = RoundedCornerShape(15.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("map-configure-vehicle-prompt"),
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Aracını ekle, soket uyumunu doğru hesaplayalım", modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                VoltaviaIcon(VoltaviaIconKind.ChevronRight, colors.onPrimaryContainer, size = 18.dp)
+                            }
                         }
                     }
 
@@ -514,14 +548,16 @@ fun MapHomeScreen(
                             contentColor = colors.onErrorContainer,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth().testTag("map-catalog-refresh-warning")
-                                .semantics { contentDescription = "EPDK çevrimiçi istasyon yenilemesi başarısız; paket içi katalog gösteriliyor. $warning" },
+                                .semantics {
+                                    contentDescription = "EPDK çevrimiçi istasyon yenilemesi başarısız; $catalogRefreshStatusLabel. $warning"
+                                },
                         ) {
                             Row(
                                 Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text("Çevrimiçi katalog yok · paket verisi", modifier = Modifier.weight(1f),
+                                Text("Yenileme başarısız · $catalogRefreshStatusLabel", modifier = Modifier.weight(1f),
                                     style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1,
                                     overflow = TextOverflow.Ellipsis)
                                 OutlinedButton(
@@ -685,7 +721,7 @@ fun MapHomeScreen(
                         FilledTonalButton(
                             onClick = onSeeStations,
                             modifier = Modifier.heightIn(min = 44.dp).semantics {
-                                contentDescription = "Filtreyle eşleşen tüm ${mappedStations.size} istasyonu listele"
+                                contentDescription = "Filtreli istasyon listesini aç. Haritada ${mappedStations.size} koordinatlı istasyon gösteriliyor."
                             },
                         ) {
                             Text("Tüm liste", maxLines = 1)
@@ -776,6 +812,13 @@ fun MapHomeScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            Text(
+                                "Kaynak güncellemesi: ${station.updatedAtLabel}",
+                                color = colors.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         androidx.compose.material3.TextButton(onClick = { onOpenStationDetail(station) }) {
                             Text("Detay")
@@ -830,7 +873,8 @@ fun MapHomeScreen(
                                     append(" İstasyon kaynağı: ").append(catalogSourceLabel)
                                     append(". Kaynak yayın zamanı bilinmiyor; uygunluk ve tarife canlı değildir.")
                                 }
-                                if (catalogRefreshWarning != null) append(" Çevrimiçi yenileme başarısız; paket kataloğu gösteriliyor.")
+                                if (catalogRefreshWarning != null) append(" Çevrimiçi yenileme başarısız; ")
+                                    .append(catalogRefreshStatusLabel).append(".")
                                 if (nearbyStationCount > 0) append(" Yakında ayrıca $nearbyStationCount topluluk noktası var.")
                             },
                         )
@@ -883,9 +927,23 @@ fun MapHomeScreen(
                         QuickFilter("Uygun", selectedQuickFilter == "Uygun", onQuickFilter, enabled = availabilityFilterEnabled, maxLines = 2,
                             modifier = Modifier.fillMaxWidth().testTag("map-filter-preset-available"))
                     }
+                    if (!vehicleProfileConfigured) {
+                        item(key = "map-filter-preset-vehicle-prompt") {
+                            Surface(
+                                onClick = onOpenVehicle,
+                                color = colors.primaryContainer,
+                                contentColor = colors.onPrimaryContainer,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth().testTag("map-filter-configure-vehicle"),
+                            ) {
+                                Text("Uyumlu istasyonları görmek için araç profilini ekle.", modifier = Modifier.padding(12.dp),
+                                    style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
                     item(key = "map-filter-preset-vehicle") {
                         QuickFilter("Aracıma uygun", selectedQuickFilter == "Araç uyumlu", onQuickFilter, value = "Aracıma uygun",
-                            enabled = regionStations.any { it.connectors.isNotEmpty() }, maxLines = 2,
+                            enabled = vehicleProfileConfigured && regionStations.any { it.connectors.isNotEmpty() }, maxLines = 2,
                             modifier = Modifier.fillMaxWidth().testTag("map-filter-preset-vehicle"))
                     }
                     item(key = "map-filter-preset-favorites") {
@@ -1375,68 +1433,63 @@ private fun MapStationCard(
                         station.connectors.takeIf { it.isNotEmpty() }?.let { append(" · Soket: ").append(it.joinToString()) }
                         append(" · Uygunluk: ").append(availabilityLabel)
                         if (station.sourceLabel.isNotBlank()) append(" · Kaynak: ").append(station.sourceLabel)
+                        append(" · Kaynak güncellemesi: ").append(station.updatedAtLabel)
                         append(if (selected) " · haritada seçili" else " · haritada seçmek için dokun")
                     }
                 },
         ) {
             Column {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(11.dp),
+                    verticalAlignment = Alignment.Top,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (selected) {
-                            Surface(color = colors.primary, contentColor = colors.onPrimary, shape = RoundedCornerShape(999.dp)) {
-                                Text("Seçili", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-                            }
-                        }
-                        Text(
-                            station.name,
-                            color = colors.onSurface,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        station.powerKw?.let { power ->
-                            Surface(color = colors.primaryContainer, contentColor = colors.onPrimaryContainer, shape = RoundedCornerShape(999.dp)) {
-                                Text("${power.toInt()} kW", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
-                            }
-                        }
-                    }
-                    val subtitle = listOfNotNull(
-                        station.operatorName.takeIf(String::isNotBlank),
-                        station.district?.takeIf(String::isNotBlank)?.let { district ->
-                            listOfNotNull(district, station.city?.takeIf(String::isNotBlank)).joinToString(", ")
-                        } ?: station.address.takeIf { it.isNotBlank() && !it.equals("Adres bilgisi yok", ignoreCase = true) },
-                    ).joinToString(" · ")
-                    if (subtitle.isNotBlank()) {
-                        Text(subtitle, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    // A station-node motif gives the preview an EV identity while
+                    // keeping the actual charge/availability state data-driven.
+                    Surface(
+                        color = if (selected) colors.primary else colors.secondaryContainer,
+                        contentColor = if (selected) colors.onPrimary else colors.onSecondaryContainer,
+                        shape = RoundedCornerShape(topStart = 17.dp, topEnd = 17.dp, bottomEnd = 17.dp, bottomStart = 6.dp),
+                        modifier = Modifier.size(42.dp).semantics { contentDescription = "Şarj istasyonu" },
                     ) {
-                        station.connectors.firstOrNull()?.let { connector ->
-                            Surface(
-                                color = colors.surfaceVariant,
-                                contentColor = colors.onSurfaceVariant,
-                                shape = RoundedCornerShape(999.dp),
+                        Box(contentAlignment = Alignment.Center) {
+                            VoltaviaIcon(
+                                VoltaviaIconKind.Bolt,
+                                tint = if (selected) colors.onPrimary else colors.onSecondaryContainer,
+                                size = 21.dp,
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                station.name,
+                                color = colors.onSurface,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
-                            ) {
-                                Text(if (station.connectors.size > 1) "$connector +${station.connectors.size - 1}" else connector,
-                                    style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 5.dp))
+                            )
+                            station.powerKw?.let { power ->
+                                Surface(color = colors.primaryContainer, contentColor = colors.onPrimaryContainer, shape = RoundedCornerShape(999.dp)) {
+                                    Text("${power.toInt()} kW", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
+                                }
                             }
                         }
-                        station.distanceKm?.let { distance ->
-                            Text(if (distance < 1f) "<1 km" else "${distance.toInt()} km", color = colors.onSurfaceVariant,
-                                style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        val subtitle = listOfNotNull(
+                            station.operatorName.takeIf(String::isNotBlank),
+                            station.district?.takeIf(String::isNotBlank)?.let { district ->
+                                listOfNotNull(district, station.city?.takeIf(String::isNotBlank)).joinToString(", ")
+                            } ?: station.address.takeIf { it.isNotBlank() && !it.equals("Adres bilgisi yok", ignoreCase = true) },
+                        ).joinToString(" · ")
+                        if (subtitle.isNotBlank()) {
+                            Text(subtitle, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         val availabilityColor = when (station.availability) {
                             AvailabilityStatus.Available -> colors.tertiaryContainer
@@ -1450,15 +1503,55 @@ private fun MapStationCard(
                             AvailabilityStatus.Offline -> colors.onErrorContainer
                             AvailabilityStatus.Unknown -> colors.onSurfaceVariant
                         }
-                        Surface(color = availabilityColor, contentColor = availabilityContentColor, shape = RoundedCornerShape(999.dp)) {
-                            Text(availabilityLabel, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                            station.connectors.firstOrNull()?.let { connector ->
+                                Surface(
+                                    color = colors.surfaceVariant,
+                                    contentColor = colors.onSurfaceVariant,
+                                    shape = RoundedCornerShape(999.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(if (station.connectors.size > 1) "$connector +${station.connectors.size - 1}" else connector,
+                                        style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 5.dp))
+                                }
+                            } ?: Spacer(Modifier.weight(1f))
+                            station.distanceKm?.let { distance ->
+                                Text(if (distance < 1f) "<1 km" else "${distance.toInt()} km", color = colors.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                            Surface(color = availabilityColor, contentColor = availabilityContentColor, shape = RoundedCornerShape(999.dp)) {
+                                Text(availabilityLabel, style = MaterialTheme.typography.labelSmall, maxLines = 2,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
+                            }
+                            }
                         }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(station.sourceLabel, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        TextButton(onClick = onOpenDetails, modifier = Modifier.heightIn(min = 44.dp)) { Text("Detaylar") }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(station.sourceLabel, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            TextButton(onClick = onOpenDetails, modifier = Modifier.heightIn(min = 44.dp)) {
+                                Text("Nokta detayları")
+                                VoltaviaIcon(VoltaviaIconKind.ChevronRight, colors.primary, size = 16.dp)
+                            }
+                        }
+                        Text(
+                            "Güncelleme: ${station.updatedAtLabel}",
+                            color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 1.dp, end = 12.dp, bottom = 10.dp),
+                        )
                     }
                 }
             }

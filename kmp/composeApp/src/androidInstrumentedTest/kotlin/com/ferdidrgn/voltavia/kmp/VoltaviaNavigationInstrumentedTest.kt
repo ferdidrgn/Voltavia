@@ -35,6 +35,7 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -67,6 +68,12 @@ import com.ferdidrgn.voltavia.kmp.core.data.createVoltaviaSettingsStore
 import com.ferdidrgn.voltavia.kmp.core.model.AvailabilityStatus
 import com.ferdidrgn.voltavia.kmp.core.model.ChargingStation
 import com.ferdidrgn.voltavia.kmp.core.model.MapStationCluster
+import com.ferdidrgn.voltavia.kmp.core.domain.route.PlanDrivingRoute
+import com.ferdidrgn.voltavia.kmp.core.domain.route.ResolveRoutePlaceCandidates
+import com.ferdidrgn.voltavia.kmp.core.domain.route.RoutePlannerRepository
+import com.ferdidrgn.voltavia.kmp.core.domain.route.RoutePlanningFailure
+import com.ferdidrgn.voltavia.kmp.core.domain.route.RoutePlanningResult
+import com.ferdidrgn.voltavia.kmp.core.domain.route.RoutePlaceSearchResult
 import com.ferdidrgn.voltavia.kmp.core.platform.PlatformStationMapAndroid
 import com.ferdidrgn.voltavia.kmp.core.designsystem.ThemePreset
 import com.ferdidrgn.voltavia.kmp.core.designsystem.ThemePresetPicker
@@ -74,6 +81,7 @@ import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaTheme
 import com.ferdidrgn.voltavia.kmp.feature.home.MapClusterPickerSheet
 import com.ferdidrgn.voltavia.kmp.feature.home.MapStationCarousel
 import com.ferdidrgn.voltavia.kmp.feature.onboarding.VoltaviaOnboarding
+import com.ferdidrgn.voltavia.kmp.feature.route.RoutePlannerScreen
 import org.maplibre.compose.camera.CameraPosition
 import org.maplibre.compose.map.MapState
 import org.maplibre.compose.style.BaseStyle
@@ -258,6 +266,10 @@ class VoltaviaNavigationInstrumentedTest {
             "Tapping the rendered map pin must scroll the production carousel to the same station card",
             selectedCard.config[SemanticsProperties.ContentDescription].any { it.contains(station.name) },
         )
+        assertTrue(
+            "The selected map card's spoken summary must include station-source freshness",
+            selectedCard.config[SemanticsProperties.ContentDescription].any { it.contains(station.updatedAtLabel) },
+        )
     }
 
     @Test
@@ -342,12 +354,13 @@ class VoltaviaNavigationInstrumentedTest {
             name = "Unknown operator station",
             operatorName = "İşletmeci kaydı yok",
             address = "Test address",
-            distanceKm = null,
+            distanceKm = 1.2,
             connectors = listOf("Type 2"),
             powerKw = 22.0,
             availability = AvailabilityStatus.Unknown,
             sourceLabel = "OpenStreetMap · test",
             updatedAtLabel = "Test fixture",
+            pricePerKwh = 2.5,
             latitude = 39.0,
             longitude = 35.2,
         )
@@ -371,6 +384,11 @@ class VoltaviaNavigationInstrumentedTest {
         compose.onNodeWithTag("station-operator-unavailable", useUnmergedTree = true)
             .assertIsDisplayed()
             .assertHasNoClickAction()
+        val cardDescription = compose.onNodeWithTag("station-list-card").fetchSemanticsNode()
+            .config[SemanticsProperties.ContentDescription].joinToString()
+        assertTrue("Station card accessibility summary must retain its visible address", cardDescription.contains("Test address"))
+        assertTrue("Station card accessibility summary must retain its tariff", cardDescription.contains("2.5 lira"))
+        assertTrue("Station card accessibility summary must identify source freshness", cardDescription.contains("OpenStreetMap") && cardDescription.contains("Test fixture"))
 
         compose.activityRule.scenario.onActivity { activity ->
             activity.setContentView(ComposeView(activity).apply {
@@ -394,17 +412,22 @@ class VoltaviaNavigationInstrumentedTest {
             activity.setContentView(ComposeView(activity).apply {
                 setContent {
                     VoltaviaTheme(preset = ThemePreset.EnergyGlass, darkMode = false) {
-                        com.ferdidrgn.voltavia.kmp.feature.stations.StationDetailScreen(
-                            station = station,
-                            isDemoCatalog = false,
-                            catalogNotice = null,
-                            isFavorite = false,
-                            onBack = {},
-                            onToggleFavorite = {},
-                            onViewOperator = {},
-                            onOpenDirections = {},
-                            onOpenOperator = {},
-                        )
+                        val deviceDensity = LocalDensity.current.density
+                        CompositionLocalProvider(LocalDensity provides Density(deviceDensity, fontScale = 2f)) {
+                            Box(Modifier.width(320.dp).height(760.dp)) {
+                                com.ferdidrgn.voltavia.kmp.feature.stations.StationDetailScreen(
+                                    station = station,
+                                    isDemoCatalog = false,
+                                    catalogNotice = null,
+                                    isFavorite = false,
+                                    onBack = {},
+                                    onToggleFavorite = {},
+                                    onViewOperator = {},
+                                    onOpenDirections = {},
+                                    onOpenOperator = {},
+                                )
+                            }
+                        }
                     }
                 }
             })
@@ -413,6 +436,23 @@ class VoltaviaNavigationInstrumentedTest {
         compose.onNodeWithTag("station-detail-operator-unavailable", useUnmergedTree = true)
             .assertIsDisplayed()
             .assertHasNoClickAction()
+        val powerBadge = compose.onNodeWithText("22 kW çıkış", useUnmergedTree = true).assertIsDisplayed()
+        val statusBadge = compose.onNodeWithText("Durum bilinmiyor", useUnmergedTree = true).assertIsDisplayed()
+        assertTrue(
+            "Power and status badges must stack at enlarged text to avoid horizontal collision",
+            statusBadge.fetchSemanticsNode().boundsInRoot.top >= powerBadge.fetchSemanticsNode().boundsInRoot.bottom,
+        )
+        val stationDetailViewport = compose.onNodeWithTag("station-detail-scroll").fetchSemanticsNode().boundsInRoot
+        var stationDetailDensity = 1f
+        compose.activityRule.scenario.onActivity { activity ->
+            stationDetailDensity = activity.resources.displayMetrics.density
+        }
+        listOf("station-detail-back", "station-detail-favorite").forEach { actionTag ->
+            val action = compose.onNodeWithTag(actionTag).assertIsDisplayed().assertHasClickAction()
+            val bounds = action.fetchSemanticsNode().boundsInRoot
+            assertTrue("$actionTag must remain inside the narrow detail viewport", bounds.left >= stationDetailViewport.left && bounds.right <= stationDetailViewport.right)
+            assertTrue("$actionTag must preserve the 48dp minimum touch width", bounds.width / stationDetailDensity >= 48f)
+        }
     }
 
     @Test
@@ -829,7 +869,8 @@ class VoltaviaNavigationInstrumentedTest {
             return texts
         }
         compose.waitUntil(timeoutMillis = 5_000) {
-            readFullscreenSummaryTexts().any { it.contains(finalStationName) }
+            readFullscreenSummaryTexts().any { it.contains(finalStationName) } &&
+                readFullscreenSummaryTexts().any { it.startsWith("Kaynak güncellemesi:") }
         }
         val fullscreenSummaryTexts = readFullscreenSummaryTexts()
         assertTrue(
@@ -1059,6 +1100,49 @@ class VoltaviaNavigationInstrumentedTest {
     }
 
     @Test
+    fun manualEnergyEstimateDoesNotCarryIntoNewStationRouteContext() {
+        val repository = object : RoutePlannerRepository {
+            override suspend fun planDrivingRoute(origin: String, destination: String) =
+                RoutePlanningResult.Failure(RoutePlanningFailure.NoRoadRoute)
+
+            override suspend fun resolvePlaceCandidates(query: String) =
+                RoutePlaceSearchResult.Failure(RoutePlanningFailure.PlaceNotFound)
+        }
+        compose.activityRule.scenario.onActivity { activity ->
+            activity.setContentView(ComposeView(activity).apply {
+                setContent {
+                    var requestKey by remember { mutableStateOf("manual-flow") }
+                    MaterialTheme {
+                        Column {
+                            Button(onClick = { requestKey = "station-flow" }, modifier = Modifier.testTag("route-test-new-context")) {
+                                Text("Open a new station route")
+                            }
+                            RoutePlannerScreen(
+                                initialRequestKey = requestKey,
+                                initialOrigin = "İstanbul",
+                                initialDestination = if (requestKey == "station-flow") "Mayi Hotel, İstanbul" else "Bursa",
+                                stationDestinationLabel = if (requestKey == "station-flow") "Mayi Hotel" else null,
+                                planDrivingRoute = PlanDrivingRoute(repository),
+                                resolveRoutePlaceCandidates = ResolveRoutePlaceCandidates(repository),
+                            )
+                        }
+                    }
+                }
+            })
+        }
+
+        compose.onNodeWithTag("route-distance-input").performTextInput("100")
+        compose.onNodeWithText("Mesafeyle enerji tahmini oluştur").performScrollTo().performClick()
+        compose.onNodeWithText("Enerji tahmini").performScrollTo().assertIsDisplayed()
+
+        compose.onNodeWithTag("route-test-new-context").performClick()
+
+        compose.onNodeWithText("Mayi Hotel", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Enerji tahmini").assertDoesNotExist()
+        compose.onNodeWithTag("route-distance-input").assertTextEquals("")
+    }
+
+    @Test
     fun largestTextSettingResizesUiAndKeepsMapCardsReachable() {
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
         val repository = VoltaviaSettingsRepository(createVoltaviaSettingsStore(appContext))
@@ -1155,6 +1239,18 @@ class VoltaviaNavigationInstrumentedTest {
             compose.onNodeWithTag("nav-Home").performClick()
             compose.onNodeWithTag("nav-Home").assertIsSelected()
             compose.onNodeWithTag("home-dashboard-list").assertIsDisplayed()
+            compose.onNodeWithTag("home-brand-block").assertIsDisplayed()
+            compose.onNodeWithTag("home-notifications-shortcut").assertIsDisplayed().assertHasClickAction()
+            compose.onNodeWithTag("home-map-shortcut").assertIsDisplayed().assertHasClickAction()
+            val brandBounds = compose.onNodeWithTag("home-brand-block").fetchSemanticsNode().boundsInRoot
+            val actionBounds = compose.onNodeWithTag("home-header-actions").fetchSemanticsNode().boundsInRoot
+            assertTrue("Large-text Home actions must sit below the brand without overlap", brandBounds.bottom <= actionBounds.top)
+            compose.onNodeWithTag("home-dashboard-list").performScrollToIndex(1)
+            compose.onNodeWithTag("home-quick-actions-row").assertIsDisplayed()
+            listOf("Harita", "Şarj ara", "Yol planı", "Aracım").forEach { action ->
+                compose.onNodeWithTag("home-action-$action").performScrollTo().assertIsDisplayed().assertHasClickAction()
+                compose.onNodeWithText(action).assertIsDisplayed()
+            }
             // Target the LazyColumn item by index because a very large text scale
             // can fling past short content during a test swipe.
             compose.onNodeWithTag("home-dashboard-list").performScrollToIndex(1)

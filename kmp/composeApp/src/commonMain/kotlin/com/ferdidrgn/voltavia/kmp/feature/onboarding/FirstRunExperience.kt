@@ -1,6 +1,11 @@
 package com.ferdidrgn.voltavia.kmp.feature.onboarding
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.RepeatMode
@@ -9,8 +14,11 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.shadow
@@ -49,6 +58,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
@@ -58,6 +68,9 @@ import com.ferdidrgn.voltavia.kmp.generated.resources.Res
 import com.ferdidrgn.voltavia.kmp.generated.resources.voltavia_onboarding_hero
 import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaIcon
 import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaIconKind
+import com.ferdidrgn.voltavia.kmp.core.designsystem.LocalVoltaviaReduceMotionEnabled
+import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaElectricLime
+import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaElectricInk
 import com.ferdidrgn.voltavia.kmp.core.platform.PlatformSystemBars
 
 private data class WelcomeStep(
@@ -69,11 +82,15 @@ private data class WelcomeStep(
 )
 
 @Composable
-fun VoltaviaSplash(onContinue: () -> Unit) {
+fun VoltaviaSplash(onContinue: () -> Unit, enabled: Boolean = true) {
     val colors = MaterialTheme.colorScheme
-    val energy = rememberInfiniteTransition(label = "hero-energy")
-    val pulse by energy.animateFloat(0.76f, 1f,
-        infiniteRepeatable(tween(760), RepeatMode.Reverse), label = "hero-energy-pulse")
+    val reduceMotion = LocalVoltaviaReduceMotionEnabled.current
+    val pulse = if (reduceMotion) 1f else {
+        val energy = rememberInfiniteTransition(label = "hero-energy")
+        val animatedPulse by energy.animateFloat(0.76f, 1f,
+            infiniteRepeatable(tween(760), RepeatMode.Reverse), label = "hero-energy-pulse")
+        animatedPulse
+    }
     Box(
         Modifier.fillMaxSize().background(Color(0xFF08150E)),
     ) {
@@ -86,11 +103,15 @@ fun VoltaviaSplash(onContinue: () -> Unit) {
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
             0f to Color(0x4807130D), .36f to Color(0x0807130D), .58f to Color(0x2207130D), 1f to Color(0xF207130D),
         )))
-        Column(
-            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)
-                .windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 25.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val needsVerticalScroll = maxHeight < 760.dp || LocalDensity.current.fontScale >= 1.25f
+            Column(
+                (if (needsVerticalScroll) Modifier.fillMaxWidth().verticalScroll(rememberScrollState()) else Modifier.fillMaxSize())
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 25.dp, vertical = 18.dp),
+                verticalArrangement = if (needsVerticalScroll) Arrangement.spacedBy(34.dp) else Arrangement.SpaceBetween,
+            ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                 Surface(shape = RoundedCornerShape(16.dp), color = Color(0xDDF2F5EB), modifier = Modifier.size(46.dp)) {
                     Box(contentAlignment = Alignment.Center) {
@@ -109,7 +130,7 @@ fun VoltaviaSplash(onContinue: () -> Unit) {
                     border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .38f))) {
                     Row(Modifier.padding(horizontal = 13.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        EnergyPathMotif(pulse)
+                        EnergyPathMotif(0)
                         Text("BAĞLAN  ·  KEŞFET  ·  YOLA ÇIK", color = Color.White,
                             style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = .55.sp)
                     }
@@ -127,32 +148,50 @@ fun VoltaviaSplash(onContinue: () -> Unit) {
                 Spacer(Modifier.height(20.dp))
                 Button(
                     onClick = onContinue,
+                    enabled = enabled,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 62.dp).shadow(15.dp, RoundedCornerShape(22.dp),
                         ambientColor = Color(0x884D7020), spotColor = Color(0x884D7020)).testTag("splash-continue"),
                     shape = RoundedCornerShape(22.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDFFF42), contentColor = Color(0xFF14251A)),
+                    colors = ButtonDefaults.buttonColors(containerColor = VoltaviaElectricLime, contentColor = VoltaviaElectricInk),
                     elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp, pressedElevation = 0.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         VoltaviaIcon(VoltaviaIconKind.Bolt, Color(0xFF19351E), size = 21.dp,
                             modifier = Modifier.graphicsLayer { scaleX = pulse; scaleY = pulse }, contentDescription = null)
-                        Text("Keşfetmeye başla", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (enabled) "Keşfetmeye başla" else "Hazırlanıyor",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
                         VoltaviaIcon(VoltaviaIconKind.ChevronRight, Color(0xFF19351E), size = 19.dp, contentDescription = null)
                     }
                 }
+            }
             }
         }
     }
 }
 
 @Composable
-private fun EnergyPathMotif(pulse: Float) {
-    val electric = Color(0xFFDFFF42)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        (0..2).forEach { index ->
-            Surface(shape = CircleShape, color = electric.copy(alpha = if (index == 1) pulse else .76f),
-                modifier = Modifier.size(if (index == 1) 10.dp else 7.dp)) { }
-            if (index < 2) Box(Modifier.width(13.dp).height(2.dp).background(electric.copy(alpha = .6f)))
+private fun EnergyPathMotif(page: Int) {
+    when (page) {
+        0 -> Row(verticalAlignment = Alignment.CenterVertically) {
+            repeat(3) { node ->
+                Surface(shape = CircleShape, color = VoltaviaElectricLime,
+                    modifier = Modifier.size(if (node == 1) 9.dp else 6.dp)) { }
+                if (node < 2) Box(Modifier.width(12.dp).height(2.dp).background(VoltaviaElectricLime.copy(alpha = .72f)))
+            }
+        }
+        1 -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            VoltaviaIcon(VoltaviaIconKind.Bolt, VoltaviaElectricLime, size = 15.dp, contentDescription = null)
+            Box(Modifier.width(11.dp).height(2.dp).background(VoltaviaElectricLime.copy(alpha = .72f)))
+            VoltaviaIcon(VoltaviaIconKind.Car, Color.White, size = 16.dp, contentDescription = null)
+        }
+        else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(VoltaviaElectricLime, Color(0xFF63D6C5), Color(0xFFB5A8FF)).forEachIndexed { index, tint ->
+                Surface(shape = RoundedCornerShape(if (index == 1) 7.dp else 3.dp), color = tint,
+                    modifier = Modifier.size(width = 8.dp, height = if (index == 1) 17.dp else 12.dp)) { }
+            }
         }
     }
 }
@@ -166,10 +205,11 @@ fun VoltaviaOnboarding(onFinish: () -> Unit, onSkip: () -> Unit, onBackToSplash:
         WelcomeStep("GÜVENLE PLANLA", "İhtiyacına uygun noktayı seç", "İstasyon detaylarını, veri kaynağını ve aracınla uyum bilgisini tek ekranda incele.", VoltaviaIconKind.Bolt, colors.secondary),
         WelcomeStep("KENDİNE GÖRE", "Aracını ve tercihlerini ayarla", "Araç profilini, görünümü ve keşif filtrelerini düzenle. Kaydedilen seçimlerin cihazında korunur.", VoltaviaIconKind.Car, colors.tertiary),
     )
-    var index by remember { mutableIntStateOf(0) }
-    val progress by animateFloatAsState((index + 1) / steps.size.toFloat(), tween(260), label = "onboarding-progress")
-    val energy = rememberInfiniteTransition(label = "onboarding-energy")
-    val pulse by energy.animateFloat(.76f, 1f, infiniteRepeatable(tween(760), RepeatMode.Reverse), label = "onboarding-pulse")
+    var index by rememberSaveable { mutableIntStateOf(0) }
+    val reduceMotion = LocalVoltaviaReduceMotionEnabled.current
+    val targetProgress = (index + 1) / steps.size.toFloat()
+    val progress = if (reduceMotion) targetProgress else
+        animateFloatAsState(targetProgress, tween(260), label = "onboarding-progress").value
     Box(Modifier.fillMaxSize().background(Color(0xFF07130D))) {
         Image(painter = painterResource(Res.drawable.voltavia_onboarding_hero),
             contentDescription = "Doğa içindeki şarj noktasında elektrikli araç",
@@ -188,7 +228,7 @@ fun VoltaviaOnboarding(onFinish: () -> Unit, onSkip: () -> Unit, onBackToSplash:
                         colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) { Text("← Geri") }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        VoltaviaIcon(VoltaviaIconKind.Bolt, Color(0xFFDFFF42), size = 22.dp, contentDescription = null)
+                        VoltaviaIcon(VoltaviaIconKind.Bolt, VoltaviaElectricLime, size = 22.dp, contentDescription = null)
                         Text("VOLTAVIA", color = Color.White, style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Black, letterSpacing = 1.2.sp)
                     }
@@ -203,20 +243,27 @@ fun VoltaviaOnboarding(onFinish: () -> Unit, onSkip: () -> Unit, onBackToSplash:
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 8.dp),
             ) {
                 item(key = "onboarding-step") {
-                    AnimatedContent(index, label = "onboarding-step") { page ->
+                    AnimatedContent(
+                        targetState = index,
+                        transitionSpec = {
+                            if (reduceMotion) EnterTransition.None togetherWith ExitTransition.None
+                            else fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                        },
+                        label = "onboarding-step",
+                    ) { page ->
                         val current = steps[page]
                         Column(Modifier.fillMaxWidth()) {
                             Surface(shape = RoundedCornerShape(100.dp), color = Color(0x42FFFFFF),
                                 border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .45f))) {
                                 Row(Modifier.padding(horizontal = 13.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    EnergyPathMotif(pulse)
-                                    Text("${listOf("BAĞLAN", "KEŞFET", "YOLA ÇIK")[page]}  ·  ${page + 1} / ${steps.size}",
+                                    EnergyPathMotif(page)
+                                    Text("${listOf("KEŞFET", "KARŞILAŞTIR", "KİŞİSELLEŞTİR")[page]}  ·  ${page + 1} / ${steps.size}",
                                         color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, letterSpacing = .5.sp)
                                 }
                             }
                             Spacer(Modifier.height(19.dp))
-                            Text(current.eyebrow, color = Color(0xFFDFFF42), style = MaterialTheme.typography.labelLarge,
+                            Text(current.eyebrow, color = VoltaviaElectricLime, style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Black, letterSpacing = 1.45.sp)
                             Spacer(Modifier.height(7.dp))
                             Text(current.title, color = Color.White, style = MaterialTheme.typography.displaySmall,
@@ -226,7 +273,7 @@ fun VoltaviaOnboarding(onFinish: () -> Unit, onSkip: () -> Unit, onBackToSplash:
                             Text(current.description, color = Color.White.copy(alpha = .86f), style = MaterialTheme.typography.bodyLarge,
                                 lineHeight = 24.sp, modifier = Modifier.testTag("onboarding-step-description"))
                             Spacer(Modifier.height(17.dp))
-                            OnboardingJourneyTrack(page, pulse)
+                            OnboardingJourneyTrack(page)
                         }
                     }
                 }
@@ -234,10 +281,13 @@ fun VoltaviaOnboarding(onFinish: () -> Unit, onSkip: () -> Unit, onBackToSplash:
             Spacer(Modifier.height(20.dp))
             Row(Modifier.fillMaxWidth().testTag("onboarding-progress"), verticalAlignment = Alignment.CenterVertically) {
                 repeat(steps.size) { segment ->
-                    val active = segment <= index
+                    val segmentFill = (progress * steps.size - segment).coerceIn(0f, 1f)
                     Box(Modifier.weight(1f).padding(end = if (segment < steps.lastIndex) 7.dp else 0.dp)
-                        .height(if (segment == index) 6.dp else 4.dp)
-                        .background(if (active) Color(0xFFDFFF42) else Color.White.copy(alpha = .28f), RoundedCornerShape(100.dp)))
+                        .height(if (segment == index) 6.dp else 4.dp)) {
+                        Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = .28f), RoundedCornerShape(100.dp)))
+                        Box(Modifier.fillMaxWidth(segmentFill).fillMaxSize()
+                            .background(VoltaviaElectricLime, RoundedCornerShape(100.dp)))
+                    }
                 }
                 Spacer(Modifier.width(10.dp))
                 Text("${index + 1} / ${steps.size}", color = Color.White.copy(alpha = .82f), style = MaterialTheme.typography.labelMedium)
@@ -247,11 +297,10 @@ fun VoltaviaOnboarding(onFinish: () -> Unit, onSkip: () -> Unit, onBackToSplash:
                 modifier = Modifier.fillMaxWidth().heightIn(min = 62.dp).shadow(14.dp, RoundedCornerShape(22.dp),
                     ambientColor = Color(0x884D7020), spotColor = Color(0x884D7020)).testTag("onboarding-next"),
                 shape = RoundedCornerShape(22.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDFFF42), contentColor = Color(0xFF17271B)),
+                colors = ButtonDefaults.buttonColors(containerColor = VoltaviaElectricLime, contentColor = VoltaviaElectricInk),
                 elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp, pressedElevation = 0.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    VoltaviaIcon(VoltaviaIconKind.Bolt, Color(0xFF1B522A), size = 21.dp,
-                        modifier = Modifier.graphicsLayer { scaleX = pulse; scaleY = pulse }, contentDescription = null)
+                    VoltaviaIcon(VoltaviaIconKind.Bolt, VoltaviaElectricInk, size = 21.dp, contentDescription = null)
                     Text(if (index == steps.lastIndex) "Ana sayfaya geç" else "Devam et", fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleMedium)
                     VoltaviaIcon(VoltaviaIconKind.ChevronRight, Color(0xFF1B522A), size = 19.dp, contentDescription = null)
@@ -262,20 +311,15 @@ fun VoltaviaOnboarding(onFinish: () -> Unit, onSkip: () -> Unit, onBackToSplash:
 }
 
 @Composable
-private fun OnboardingJourneyTrack(page: Int, pulse: Float) {
-    val colors = MaterialTheme.colorScheme
-    val labels = listOf(
-        listOf("ARA", "SEÇ", "YOLA ÇIK"),
-        listOf("GÜCÜ GÖR", "UYUMU KONTROL ET", "KAYNAĞI İNCELE"),
-        listOf("ARACINI EKLE", "GÖRÜNÜMÜ SEÇ", "FİLTREYİ KORU"),
-    )[page]
+private fun OnboardingJourneyTrack(page: Int) {
+    val labels = listOf("İSTASYONU BUL", "BİLGİYİ DOĞRULA", "TERCİHİ KAYDET")
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             repeat(3) { item ->
                 val selected = item <= page
                 Surface(shape = CircleShape,
-                    color = if (selected) Color(0xFFDFFF42).copy(alpha = if (item == page) pulse else 1f) else Color.White.copy(alpha = .16f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) Color(0xFFDFFF42) else Color.White.copy(alpha = .36f)),
+                    color = if (selected) VoltaviaElectricLime else Color.White.copy(alpha = .16f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) VoltaviaElectricLime else Color.White.copy(alpha = .36f)),
                     modifier = Modifier.size(25.dp)) {
                     Box(contentAlignment = Alignment.Center) {
                         Text("${item + 1}", color = if (selected) Color(0xFF183322) else Color.White.copy(alpha = .82f), style = MaterialTheme.typography.labelSmall,
@@ -283,7 +327,7 @@ private fun OnboardingJourneyTrack(page: Int, pulse: Float) {
                     }
                 }
                 if (item < 2) Box(Modifier.weight(1f).height(2.dp)
-                    .background(if (item < page) Color(0xFFDFFF42) else Color.White.copy(alpha = .36f)))
+                    .background(if (item < page) VoltaviaElectricLime else Color.White.copy(alpha = .36f)))
             }
         }
         Spacer(Modifier.height(7.dp))

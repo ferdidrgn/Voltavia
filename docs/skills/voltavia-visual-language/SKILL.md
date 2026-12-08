@@ -34,6 +34,29 @@ Blend the references' editorial mobile composition, authentic EV imagery, select
 - Use overlap to establish depth only when it reinforces hierarchy: one hero plane, one glass information layer, and a grounded control surface. Never let an overlay obscure labels, map content, or the primary action.
 - Apply design traditions as principles, not templates: editorial art direction, Gestalt figure/ground and proximity, Swiss grid discipline with selective asymmetry, Material 3 expressive color/state behavior, and glassmorphism only where content stays legible.
 
+### Signature composition recipes
+
+Use these recipes as starting points, then adapt to content, font scale, and device size. Do not copy a reference screen pixel-for-pixel.
+
+- **Splash / welcome:** full-bleed landscape or vehicle photograph; brand mark in a quiet upper corner; vehicle/charger remains the subject; a bottom scrim carries a short promise and one electric-lime CTA. Use focal-point-aware crops. On compact/tall screens, keep the CTA above the gesture area and allow copy to scroll.
+- **Onboarding:** one distinct story per step, with an asymmetric image plane and visible step number. Discovery uses a route/node motif; vehicle fit uses connector silhouettes; trip planning uses a route arc and destination. A cable-like progress rail advances only when the user advances. Each step has skip/back, a short explanation, and one primary action.
+- **Home dashboard:** begin with a photo-led editorial hero occupying about 36–42% of a typical phone viewport. Brand/vehicle context anchors one side; a short headline and discovery action anchor the opposite/lower side. Put notifications and map entry in the upper corner on a dark, high-contrast backing; show an attention marker only when an actual error/alert state exists. Follow with true circular, independently tappable quick actions (map, station search, route, vehicle), then a source-labelled glance summary and scrollable vehicle, nearby stations, favorites, operator, route, and history sections. Ensure the first fold exposes at least one useful, honest dashboard metric after the actions. Do not make the first viewport a wall of equal-weight cards. On compact phones, budget the hero for both the brand row and lower content; remove redundant decorative journey labels before allowing any overlap. Clamp or shorten the subtitle before it crowds the notification/map controls. Recheck the rendered composition at enlarged text and 320dp width.
+- **Notification center:** distinguish app-local status from push delivery. Show actionable source/load/nearby/favorite/route state with links to the relevant destination. If push infrastructure is unavailable, say so plainly; never simulate unread alerts or fabricate event history.
+- **Notification state contract:** distinguish “not searched yet”, “searching”, “results found”, “no results”, and “request failed”; never render a pre-search zero as a result. The action label and destination must agree (a map retry must open the map and resume/request location). Avoid route-safety claims unless a route is actually computed. Catalog and favorite links must enter a predictable filter state, and Back must return to the notification center.
+- **Map discovery:** keep most pixels available to the basemap. Search and filter counts belong in a compact upper rail. Selected station content belongs in a draggable lower sheet with a horizontal station rail; only one card may dominate at a time. Full-screen mode hides nonessential rails. Marker, card, and detail share one stable station ID.
+- **Station detail:** use a strong station/operator title, compact connector/power specifications, source/status provenance, and a prioritized action row. A station photo is optional; never use generic EV art as a false station photograph.
+- **Charging history:** separate provider-verified sessions from user-entered manual notes. Manual entries use their own clearly visible badge, edit/delete affordances, and summaries computed only from saved manual values. Never mix them into operator receipts, live charging progress, or payment claims. Forms stay opaque, compact, scroll-safe, and validate date/energy/cost before save.
+- **Settings and themes:** use large, labeled theme previews containing palette, shape, and surface samples. Preview immediately, persist on selection, and demonstrate the result on actual app surfaces. Avoid unlabeled color-dot grids.
+
+### EV charging visual grammar
+
+- Use an editorial silhouette rather than repeating rounded rectangles: combine one large image plane, one offset panel, an occasional capsule rail, an arc/cut-corner motif, and stable Material controls. Limit each viewport to one obvious overlap and one focal action.
+- Build reusable motifs from a cable path, connector head, battery contour, station node, bolt, and charge segments. Use arcs/lines to connect steps; use filled segments to communicate progress only when an explicit state source exists.
+- **State contract:** `idle → connecting → charging → complete` may be shown as an operational session only when an authorized provider supplies those states. A local illustrative animation must say “Örnek akış” or “Demo”; never show changing percentage, time, price, availability, or vehicle status without real data. Pause animation when off-screen.
+- **Motion budget:** one short 160–260 ms transition for selection/press/entry and at most one low-amplitude ambient pulse in a visible focal component. No simultaneous shimmer, glow, scaling, and card travel. Prefer state-driven transitions and deterministic values for verification. Add a static equivalent and honor reduced-motion/system animator settings.
+- **Depth recipe:** hero photo + tonal scrim + fine light edge + one soft grounded shadow; data uses a tinted opaque surface with one highlight or accent rail. Keep translucent glass away from dense text, forms, and map-pin fields.
+- **Energy color contract:** vivid lime is reserved for primary progress/action and active energy nodes; evergreen carries readable text; mint/teal is secondary; lilac/coral can distinguish non-energy categories. Use M3 roles and verify text contrast before assigning colors to text.
+
 ### Glass and depth
 
 Use glass selectively on floating map controls, selected bottom sheets, image overlays, and navigation surfaces. Glass needs a visible edge, adequate text contrast, and a solid/opaque fallback. Dense lists, forms, and accessibility-critical controls must remain readable on opaque or near-opaque surfaces. Depth uses surface tint, a fine highlight, and one soft shadow; no stack of competing borders and shadows. Gradients frame focal content rather than decorate every section. Respect reduced-motion; use restrained 160–260ms transitions.
@@ -43,6 +66,8 @@ Use glass selectively on floating map controls, selected bottom sheets, image ov
 - **Hero:** one authentic photo or art-directed illustration, intentional asymmetric crop, subtle tonal scrim, bold title, one concise benefit, a charging motif with restrained energy motion, and one obvious vivid action. No text embedded in images. Do not let empty space push the action off-screen.
 - **Cards:** use only to group related information. Establish a clear hierarchy and one primary tap target. Avoid nesting cards or repeating the same generic tile grid.
 - **Buttons:** primary filled action with a clear verb; secondary tonal/outline; tertiary text/icon. Minimum 48dp target and clear pressed, selected and disabled states.
+- **Dense action groups:** when saved-filter/profile controls or dialog actions no longer fit at 320–360dp or enlarged text, stack them with comfortable vertical spacing instead of squeezing labels into one row. Preserve a clear primary action, make destructive actions visually distinct, and keep the group in the screen's scroll owner.
+- **Accessible station summaries:** a clickable station card's spoken summary must include visible location/address, connector and power facts, unknown/live status, tariff state, source and freshness. Do not hide useful child content behind a shorter parent description; keep nested operator and favorite controls independently named.
 - **Chips:** horizontally scroll when useful, reveal continuation, and show selection through both text/icon and color. Filters remain reachable at compact width and large text.
 - **Bottom navigation:** stable, clearly selected, safe-area aware; a translucent dock is allowed only if it preserves contrast and scrolling.
 - **Map:** keep the basemap dominant and unobstructed. Compact glass search/control rail; docked, draggable station preview; synchronized marker selection and horizontal carousel; accurate source counts; fullscreen map; controls never intercept map gestures unnecessarily.
@@ -51,13 +76,35 @@ Use glass selectively on floating map controls, selected bottom sheets, image ov
 
 ## Product flows
 
+### Honest status and storage copy
+
+- Every prominent count, timestamp, connector fact, compatibility cue, estimate, favorite snapshot, and error has an identifiable source and freshness state. Distinguish “when Voltavia fetched it” from “when the provider published it.”
+- When refresh fails but a bundled or cached catalog remains usable, keep that content visible and show a stale/refresh warning in both the map context and the in-app notification center; do not present the catalog as freshly verified.
+- Unknown availability, socket occupancy, tariff, reservation, payment, session control, push delivery, and route-stop recommendations stay explicitly unknown/unavailable until the matching provider and workflow exist. Do not imply an integration merely because its screen or button is attractive.
+- Describe locally persisted user data as app-local only when that is accurate. If operating-system device backup can copy it, disclose that separately from Voltavia account sync; do not call it “never leaves this device” unless backup behavior is enforced and verified on each platform.
+- A CTA and its explanatory sentence must match the actual state transition. If opening a map only enables the user to choose a location, say so; do not promise a nearby search until location is available and the search is triggered.
+- Distinguish coordinate-backed map results from the broader station list in button labels and spoken summaries. Selected-marker previews include source and update recency so users can judge freshness without opening detail.
+
+### Compact screens and enlarged text
+
+- Treat 320dp width and Android font scaling up to 2.0x as first-class layouts. Measure available width with `BoxWithConstraints` and branch composition when needed; increasing a fixed panel height alone does not prevent horizontal collisions.
+- At narrow width or large font scale, move secondary icon actions to a separate row, give text a real weighted column, and use one-line ellipsis only for nonessential brand/support copy. Never ellipsize the action name or a critical station, charging, route, or setting value.
+- Let quick-action captions wrap to two lines or use a horizontally scrollable `LazyRow`; preserve a 48dp minimum hit target and an explicit localized semantic name on each clickable action.
+- Prefer `LazyColumn`/`LazyRow` for long or horizontal collections. Verify the intended scroll owner remains usable when cards, map overlays, IME, bottom navigation, and system insets share the viewport.
+- Test the Home hero, quick actions, map search/filter rail, station carousel, dialogs, and settings at 320dp and 2.0x font scale. Acceptance: no overlap, essential labels remain understandable, actions stay reachable by touch and TalkBack, and horizontal collections expose that they scroll.
+- Keep app copy concise at default scale, but let content expand vertically. Avoid reducing font size to make a fixed composition fit. Respect system font scaling and contrast.
+
+## Product flows
+
 1. **Splash/onboarding:** image-led promise, realistic EV/charging art, concise benefit steps, progress, back/skip, one clear continue action.
-2. **Home:** summarize configured vehicle, station/favorite/catalog coverage, nearby discovery state, operator previews, saved route, truthful history availability and next action.
+2. **Home:** summarize configured vehicle, station/favorite/catalog coverage, nearby discovery state, operator previews, saved route, truthful history availability and next action. Add connected, labeled quick actions and a source-aware notification entry.
 3. **Map/stations:** search, operator shortcuts, source-aware counts, marker/cluster to selected station, list/card synchronization, useful filters, fullscreen, and accessible navigation.
 4. **Station/operator detail:** readable location, connector/power/provenance, unknown fields, compatibility, directions and valid actions.
 5. **Vehicle/route:** visible assumptions, real range calculations, compatible stops, uncertainty and explicit route state.
 6. **History/insights:** real persisted sessions only when an authorized source exists; otherwise clear unavailable explanation. Catalog statistics must state that they describe the loaded catalog.
 7. **Profile/settings:** persistent theme, contrast, accent, text scale, density, map and discovery defaults; all choices visibly affect the UI.
+
+For cross-page actions, capture the originating destination and restore it on Back when opening a contextual destination (for example, notifications → map retry or notifications → favorites). Reset only filters that conflict with the explicit entry intent, but always persist the same state that is shown. A button is complete only when its visual label, callback, state update and return path agree.
 
 ## Accessibility and responsive acceptance
 
@@ -65,7 +112,16 @@ Use glass selectively on floating map controls, selected bottom sheets, image ov
 - Support at least 48dp actions, dynamic text, compact ~320dp phone width, safe areas and keyboard/focus behavior.
 - Long content uses `LazyColumn`/`LazyRow` or one deliberately bounded scroll owner. Avoid competing nested vertical scroll. Reveal horizontal continuation and provide semantics.
 - Verify default and enlarged (1.5–2x) font sizes. Important actions must stay visible or naturally reachable.
+- Keep the Home photo-led, but cap responsive hero height so quick actions and an honest dashboard metric are reachable early. At enlarged text, stack header actions and shorten decorative copy before allowing a tall image panel to push all useful dashboard content below the initial viewport.
+- Apply reduced-motion preferences to onboarding step changes, progress fills, hero pulses and every other animated transition; use direct state changes when motion is reduced.
 - Include loading, empty, error, offline, stale, permission-denied, retry and unavailable-data states.
+- At 320dp width and 1.5× text, title/copy/action must wrap without clipping, overlap, or horizontal page scroll. A horizontal carousel must visibly hint at continuation and remain independently scrollable.
+- Give splash and image-led dashboard heroes enough height for wrapped copy and controls at compact widths and 1.5–2× font scale; if the viewport is short, keep the focal image and make the full content naturally reachable by vertical scrolling.
+- Persisted JSON is user data: distinguish absent, valid, malformed, and unsupported schema values. Never turn malformed data into an empty list and then overwrite it on save/delete. Fail closed, preserve the raw value, and explain the recovery state.
+
+### Screen-level visual proof
+
+Capture actual screenshots for splash, each onboarding step, home initial viewport + scrolled summary, map normal + full-screen + selected station, detail, settings theme preview, and one meaningful state transition. Compare hierarchy and rhythm against supplied references (photo-led, editorial, asymmetric, lively, legible), not literal imagery. Record each screen's focal element, user goal, primary action, source of dynamic values, scroll owner, and accessibility/motion alternative. Source code alone is not visual sign-off.
 
 ## Reject these anti-patterns
 
@@ -87,3 +143,5 @@ Use glass selectively on floating map controls, selected bottom sheets, image ov
 ## Reusable implementation prompt (English)
 
 > Redesign the existing Voltavia Kotlin Multiplatform app as a premium, customer-presentable EV charging companion. Treat supplied references as visual direction: editorial mobile composition, authentic EV and landscape imagery, selective tactile glass overlays, expressive but disciplined color, Material 3 semantics, and clear layered surfaces. Build a warm porcelain/deep-evergreen foundation with a vivid electric-lime primary action and restrained mint/teal/lilac accents. Do not use plain white layouts, stock default styling, monotonous card grids, or heavy decorative shadows. Home must be a useful dashboard summary and must be the launch destination; Map remains a separate, full-screen-capable discovery workspace. Preserve actual station sources, OpenFreeMap/MapLibre, map search, filters, operator identity, marker/card synchronization, route and vehicle logic, settings persistence, and navigation. Make all scroll work on compact screens and large text. Every setting must persist and visibly change real UI. Label source/unknown values honestly; never invent charging history, prices, availability, payment, booking, or vehicle telemetry. Design an image-led splash/onboarding with art-directed EV imagery, tonal text scrim, concise Turkish copy, progress, skip/back and one clear action. Use glass only when contrast is reliable and provide a solid fallback. Verify actual emulator screenshots, visible actions, scroll, themes, accessibility, loading/empty/error/offline states, and builds before calling a screen complete. Keep all customer-facing copy in Turkish.
+
+> Extend the visual execution rules: avoid a repeated centered stack/card template. Give each destination its own asymmetric composition and one focal plane. Home begins with a photo-led editorial dashboard hero, a top-right notification entry, circular quick actions, and a compact honest glance summary; the map remains visually quiet enough to pan/select; detail prioritizes connector facts; settings use large live previews. Use Voltavia's route arc, cable path, connector, battery contour, station node, and bolt motifs to explain hierarchy and interaction. Animate energy only when a real session or explicitly labeled demo state drives it; never fabricate telemetry. Use one deliberate overlap, one restrained shadow, fine highlights, and opaque readable data surfaces. Buttons need distinct primary/secondary silhouettes, clear state feedback, and 48dp targets. Every cross-screen action must update state, preserve the originating tab where appropriate, and restore it on Back; filter entry points must persist the same state shown on screen. Review every screen against reference hierarchy, image dominance, asymmetry, typography, contrast, scroll ownership, and action outcomes. Include reduced-motion equivalents and screenshot proof at compact and enlarged-text sizes.

@@ -45,6 +45,11 @@ class EpdkLiveStationCatalogRepository(
             val packaged = packagedSnapshot ?: snapshotRepository.loadSnapshot().also { packagedSnapshot = it }
             try {
                 val cached = cache.read() ?: return@withLock packaged.also { loadedSnapshot = it }
+                val cacheAgeMillis = nowMillis() - cached.fetchedAtEpochMillis
+                require(cacheAgeMillis in 0L..MAX_CACHE_AGE_MILLIS) {
+                    if (cacheAgeMillis < 0L) "Yerel EPDK kataloğu cihaz saatine göre gelecek tarihli; paket içi katalog tercih ediliyor."
+                    else "Yerel EPDK kataloğu yedi günden eski; paket içi katalog tercih ediliyor."
+                }
                 val decoded = decodeEpdkStations(cached.body, cached.fetchedAtEpochMillis)
                 require(decoded.snapshot.stations.size >= minimumExpectedCount(packaged.stations.size)) {
                     "Yerel EPDK kataloğu kapsam korumasını geçemedi."
@@ -52,9 +57,12 @@ class EpdkLiveStationCatalogRepository(
                 decoded.snapshot.copy(
                     sourceLabel = "EPDK · yerel çevrimiçi katalog önbelleği",
                     notice = buildString {
-                        append("Son başarılı EPDK sorgusunda alınan ").append(decoded.snapshot.stations.size)
-                            .append(" halka açık istasyon kaydı gösteriliyor. Kaynak yayın zamanı bilinmiyor; uygunluk ve tarife canlı değildir.")
+                        append("EPDK yerel önbelleğinde ").append(decoded.snapshot.stations.size)
+                            .append(" halka açık istasyon kaydı var. Bu cihazda ")
+                            .append(cacheAgeLabel(decoded.snapshot.fetchedAtEpochMillis, nowMillis()))
+                            .append(" alındı; kaynak yayın zamanı bilinmiyor, uygunluk ve tarife canlı değildir.")
                         if (decoded.skippedRecords > 0) append(" ").append(decoded.skippedRecords).append(" geçersiz kayıt atlandı.")
+                        if (decoded.duplicateRecords > 0) append(" ").append(decoded.duplicateRecords).append(" yinelenen istasyon kaydı birleştirildi.")
                     },
                 ).also {
                     loadedSnapshot = it
@@ -62,8 +70,10 @@ class EpdkLiveStationCatalogRepository(
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
-                lastFailureNotice = "Yerel EPDK kataloğu önbelleği okunamadı veya doğrulanamadı. Paket içi açık istasyon verisi gösteriliyor."
+            } catch (failure: Exception) {
+                lastFailureNotice = failure.message?.takeIf {
+                    it.startsWith("Yerel EPDK kataloğu")
+                } ?: "Yerel EPDK kataloğu önbelleği okunamadı veya doğrulanamadı."
                 withFailureNotice(packaged).also { loadedSnapshot = it }
             }
         }
@@ -90,14 +100,14 @@ class EpdkLiveStationCatalogRepository(
         try {
             val response = withTimeoutOrNull(onlineRequestTimeoutMillis) { request() }
             if (response == null) {
-                lastFailureNotice = "EPDK çevrimiçi sorgusu ${onlineRequestTimeoutMillis / 1_000} saniye içinde yanıt vermedi. Paket içi açık istasyon verisi gösteriliyor."
+                lastFailureNotice = "EPDK çevrimiçi sorgusu ${onlineRequestTimeoutMillis / 1_000} saniye içinde yanıt vermedi."
                 retryNotBeforeEpochMillis = now + TRANSIENT_FAILURE_RETRY_MILLIS
                 return@withLock withFailureNotice(previous)
             }
             if (response.statusCode !in 200..299) {
                 lastFailureNotice = when (response.statusCode) {
-                    429 -> "EPDK çevrimiçi sorgusu istek sınırına takıldı (429). Paket içi açık istasyon verisi gösteriliyor."
-                    else -> "EPDK çevrimiçi sorgusu HTTP ${response.statusCode} döndürdü. Paket içi açık istasyon verisi gösteriliyor."
+                    429 -> "EPDK çevrimiçi sorgusu istek sınırına takıldı (429)."
+                    else -> "EPDK çevrimiçi sorgusu HTTP ${response.statusCode} döndürdü."
                 }
                 retryNotBeforeEpochMillis = if (response.statusCode == 429) {
                     now + ((response.retryAfterSeconds ?: RATE_LIMIT_RETRY_SECONDS)
@@ -110,14 +120,14 @@ class EpdkLiveStationCatalogRepository(
 
             val decoded = decodeEpdkStations(response.body, now)
             if (decoded.snapshot.stations.isEmpty()) {
-                lastFailureNotice = "EPDK yanıtında kullanılabilir halka açık istasyon bulunamadı. Paket içi açık istasyon verisi gösteriliyor."
+                lastFailureNotice = "EPDK yanıtında kullanılabilir halka açık istasyon bulunamadı."
                 retryNotBeforeEpochMillis = now + TRANSIENT_FAILURE_RETRY_MILLIS
                 return@withLock withFailureNotice(previous)
             }
             val packagedCount = packaged.stations.size
             if (decoded.snapshot.stations.size < minimumExpectedCount(packagedCount)) {
                 lastFailureNotice = "EPDK çevrimiçi yanıtı paket kataloğa göre eksik görünüyor " +
-                    "(${decoded.snapshot.stations.size}/$packagedCount halka açık kayıt); kapsam koruması nedeniyle paket içi veri gösteriliyor."
+                    "(${decoded.snapshot.stations.size}/$packagedCount halka açık kayıt); kapsam koruması yanıtı reddetti."
                 retryNotBeforeEpochMillis = now + TRANSIENT_FAILURE_RETRY_MILLIS
                 return@withLock withFailureNotice(previous)
             }
@@ -125,6 +135,7 @@ class EpdkLiveStationCatalogRepository(
                 append("EPDK çevrimiçi sorgusu · ").append(decoded.snapshot.stations.size).append(" halka açık istasyon kaydı.")
                 append(" Kaynak yayın zamanı bilinmiyor; bu servis anlık uygunluk, tarife ve rezervasyon sağlamıyor.")
                 if (decoded.skippedRecords > 0) append(" ").append(decoded.skippedRecords).append(" geçersiz kayıt atlandı.")
+                if (decoded.duplicateRecords > 0) append(" ").append(decoded.duplicateRecords).append(" yinelenen istasyon kaydı birleştirildi.")
             })
             try {
                 cache.write(CachedEpdkResponse(response.body, now))
@@ -145,18 +156,37 @@ class EpdkLiveStationCatalogRepository(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            lastFailureNotice = "EPDK çevrimiçi sorgusuna ulaşılamadı. Paket içi açık istasyon verisi gösteriliyor."
+            lastFailureNotice = "EPDK çevrimiçi sorgusuna ulaşılamadı."
             retryNotBeforeEpochMillis = now + TRANSIENT_FAILURE_RETRY_MILLIS
             withFailureNotice(previous)
         }
     }
 
-    private fun withFailureNotice(packaged: StationCatalogSnapshot): StationCatalogSnapshot =
-        packaged.copy(
-            notice = listOfNotNull(packaged.notice, lastFailureNotice).joinToString(" "),
+    private fun withFailureNotice(previous: StationCatalogSnapshot): StationCatalogSnapshot {
+        val preservedSourceNotice = when {
+            previous.sourceLabel.contains("önbellek", ignoreCase = true) -> "Önbellekteki katalog korunuyor."
+            previous.sourceLabel.contains("statik paket", ignoreCase = true) -> "Paket içi statik katalog gösteriliyor."
+            else -> "Önceki başarılı EPDK katalog yanıtı korunuyor."
+        }
+        return previous.copy(
+            notice = listOfNotNull(previous.notice, lastFailureNotice, preservedSourceNotice).joinToString(" "),
             refreshWarning = lastFailureNotice,
             refreshRetryAfterEpochMillis = retryNotBeforeEpochMillis,
         )
+    }
+
+    private fun cacheAgeLabel(fetchedAtEpochMillis: Long?, now: Long): String {
+        if (fetchedAtEpochMillis == null || fetchedAtEpochMillis <= 0L) return "alınma zamanı bilinmiyor"
+        val delta = now - fetchedAtEpochMillis
+        if (delta < 0L) return "cihaz saatine göre ileri tarihli"
+        val minutes = delta / 60_000L
+        return when {
+            minutes < 1L -> "bir dakikadan kısa süre önce"
+            minutes < 60L -> "$minutes dakika önce"
+            minutes < 24L * 60L -> "${minutes / 60L} saat önce"
+            else -> "${minutes / (24L * 60L)} gün önce"
+        }
+    }
 
     private fun minimumExpectedCount(packagedCount: Int): Int = if (packagedCount >= MIN_CATALOG_SIZE_FOR_COMPLETENESS_GUARD) {
         (packagedCount + 1) / 2
@@ -164,16 +194,22 @@ class EpdkLiveStationCatalogRepository(
         1
     }
 
-    private data class DecodedCatalog(val snapshot: StationCatalogSnapshot, val skippedRecords: Int)
+    private data class DecodedCatalog(
+        val snapshot: StationCatalogSnapshot,
+        val skippedRecords: Int,
+        val duplicateRecords: Int,
+    )
 
     private fun decodeEpdkStations(body: String, fetchedAtMillis: Long): DecodedCatalog {
         require(body.encodeToByteArray().size <= MAX_EPDK_RESPONSE_BYTES) { "EPDK yanıtı izin verilen boyutu aştı." }
         val root = Json { isLenient = true }.parseToJsonElement(body)
         val rows = findStationRows(root) ?: error("EPDK yanıtında istasyon kayıtları bulunamadı.")
         var skipped = 0
-        val stations = rows.mapNotNull { row ->
+        val parsedStations = rows.mapNotNull { row ->
             runCatching { parseStation(row) }.getOrNull().also { if (it == null) skipped++ }
         }
+        // Keep station counts and the completeness guard based on unique station IDs.
+        val stations = parsedStations.distinctBy { it.id }
         return DecodedCatalog(
             snapshot = StationCatalogSnapshot(
                 stations = stations,
@@ -183,6 +219,7 @@ class EpdkLiveStationCatalogRepository(
                 notice = null,
             ),
             skippedRecords = skipped,
+            duplicateRecords = parsedStations.size - stations.size,
         )
     }
 
@@ -285,6 +322,7 @@ class EpdkLiveStationCatalogRepository(
         private const val RATE_LIMIT_RETRY_SECONDS = 60L
         private const val MAX_RETRY_AFTER_SECONDS = 900L
         private const val ONLINE_REQUEST_TIMEOUT_MILLIS = 4_000L
+        private const val MAX_CACHE_AGE_MILLIS = 7L * 24L * 60L * 60L * 1_000L
         private const val MAX_EPDK_RESPONSE_BYTES = 24 * 1024 * 1024
         // A large, established snapshot should not be replaced by a truncated or schema-drift response.
         private const val MIN_CATALOG_SIZE_FOR_COMPLETENESS_GUARD = 20

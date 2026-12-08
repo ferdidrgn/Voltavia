@@ -1,0 +1,23 @@
+<resources>
+    <string name="home_brand_name">VOLTAVIA</string>
+    <string name="home_brand_subtitle">ELEKTRİKLİ YOLCULUK</string>
+    <string name="home_hero_map_action">Haritayı aç</string>
+    <string name="home_hero_journey">ŞARJ YOLCULUĞUN KOLAYLAŞSIN</string>
+    <string name="home_hero_title">Yolun enerjisi\nhep yanında.</string>
+    <string name="home_hero_description">Yakınındaki şarjı bul, istasyonunu seç, rotana devam et.</string>
+    <string name="home_hero_action">Şarj noktalarını keşfet</string>
+    <string name="home_hero_route_action">Yol planını hazırla</string>
+    <string name="home_hero_step_connect">BAĞLAN</string>
+    <string name="home_hero_step_explore">KEŞFET</string>
+    <string name="home_hero_step_drive">YOLA ÇIK</string>
+    <string name="home_action_map">Harita</string>
+    <string name="home_action_station_search">Şarj ara</string>
+    <string name="home_action_route_plan">Yol planı</string>
+    <string name="home_action_vehicle">Aracım</string>
+    <string name="nearby_location_needed_detail">Yakındaki noktalar için haritayı açıp konumunu seç; ardından aramayı başlat.</string>
+    <string name="nearby_search_ready_detail">Konumun hazır. Haritayı açınca yakındaki topluluk kayıtları aranacak.</string>
+    <string name="nearby_choose_location_action">Konum seç</string>
+    <string name="nearby_search_action">Yakındakileri ara</string>
+    <string name="notification_route_saved_detail">Kaydedilmiş rotanı ve çevresindeki istasyonları inceleyebilirsin.</string>
+    <string name="profile_local_storage_note">Favoriler, tema ve araç tercihleri bu cihazda saklanır. Voltavia hesabına eşitleme yoktur; işletim sistemi yedekleri bu verileri ayrıca kopyalayabilir.</string>
+</resources>
