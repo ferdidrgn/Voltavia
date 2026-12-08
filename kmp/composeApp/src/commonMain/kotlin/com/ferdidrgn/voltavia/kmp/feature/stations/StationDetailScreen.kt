@@ -35,7 +35,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -160,7 +159,8 @@ fun StationDetailScreen(
         Spacer(Modifier.height(20.dp))
 
         // Offset lime spine and oversized power figure create an editorial spec panel without inventing station imagery.
-        Box(Modifier.fillMaxWidth()) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val panelWidth = maxWidth
             Surface(shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp, bottomEnd = 26.dp, bottomStart = 8.dp),
                 color = colors.surfaceVariant, border = BorderStroke(1.dp, colors.outline.copy(alpha = .28f)),
                 modifier = Modifier.fillMaxWidth().padding(start = 8.dp).shadow(5.dp, RoundedCornerShape(26.dp))) {
@@ -175,7 +175,7 @@ fun StationDetailScreen(
                         Text("kW", color = colors.primary, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(bottom = 10.dp))
                     }
-                    if (LocalDensity.current.fontScale >= 1.3f || LocalConfiguration.current.screenWidthDp <= 360) {
+                    if (LocalDensity.current.fontScale >= 1.3f || panelWidth <= 320.dp) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             StationTag(station.powerKw?.let { "${it.toInt()} kW çıkış" } ?: "Güç bilinmiyor", accent = colors.primary)
                             StatusTag(station.availability)

@@ -54,6 +54,7 @@ import com.ferdidrgn.voltavia.kmp.core.data.isValidIsoDate
 import com.ferdidrgn.voltavia.kmp.core.data.newManualChargeEntryId
 import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaTextField
 import com.ferdidrgn.voltavia.kmp.core.model.ManualChargeEntry
+import com.ferdidrgn.voltavia.kmp.core.util.formatDecimalTr
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import kotlinx.coroutines.launch
@@ -205,9 +206,9 @@ fun ChargingHistoryScreen(
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
                 HistoryMetric("KAYIT", manualEntries.size.toString(), "manuel", Modifier.weight(1f))
-                HistoryMetric("ENERJİ", "%.1f".format(manualEntries.sumOf { it.energyKwh }), "kWh", Modifier.weight(1f))
+                HistoryMetric("ENERJİ", formatDecimalTr(manualEntries.sumOf { it.energyKwh }, 1), "kWh", Modifier.weight(1f))
                 val costs = manualEntries.mapNotNull { it.costTry }
-                HistoryMetric("TUTAR", costs.takeIf { it.isNotEmpty() }?.sum()?.let { "%.2f₺".format(it) } ?: "—", "girilen", Modifier.weight(1f))
+                HistoryMetric("TUTAR", costs.takeIf { it.isNotEmpty() }?.sum()?.let { "${formatDecimalTr(it, 2)}₺" } ?: "—", "girilen", Modifier.weight(1f))
             }
         }
 
@@ -244,10 +245,10 @@ fun ChargingHistoryScreen(
                                 Text(entry.dateIso, color = colors.onSurface, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 Text("MANUEL KAYIT · OPERATÖR VERİSİ DEĞİL", color = colors.primary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                             }
-                            Text("%.1f kWh".format(entry.energyKwh), color = colors.onSurface, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("${formatDecimalTr(entry.energyKwh, 1)} kWh", color = colors.onSurface, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         }
                         entry.location?.takeIf(String::isNotBlank)?.let { Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp)) }
-                        entry.costTry?.let { Text("Girilen tutar: %.2f ₺".format(it), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+                        entry.costTry?.let { Text("Girilen tutar: ${formatDecimalTr(it, 2)} ₺", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
                         entry.note?.takeIf(String::isNotBlank)?.let { Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp)) }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             TextButton(enabled = !manualEntriesNeedRecovery, onClick = { editingEntryId = entry.id; saveFailed = false; showEntryDialog = true }) { Text("Düzenle") }

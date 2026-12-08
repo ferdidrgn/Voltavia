@@ -86,6 +86,7 @@ function renderAudit() {
 function login() {
   const note = document.querySelector('#loginScreen .hint');
   if (note) note.textContent = 'Firebase projesi bağlı değil. Giriş açılmadı.';
+}
 
 
 function logout() {

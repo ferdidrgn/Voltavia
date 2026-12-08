@@ -342,9 +342,8 @@ fun VoltaviaApp(
     }
     val openRoutePlannerForStation: (ChargingStation) -> Unit = { station ->
         scope.launchSafely(snackbarState) {
-            // Invalidate a previously persisted route before entering a new station-target flow.
-            settingsRepository.saveDrivingRoute(null)
-            plannedRoute = null
+            // Keep the last saved plan until a replacement is successfully saved.
+            // The planner receives no old plan while this station target is active.
             routeDestinationStation = station
             routeStationTargetActive = true
             routeRequestGeneration++
@@ -1090,15 +1089,9 @@ fun VoltaviaApp(
                         vehicleProfileConfigured = vehicleProfileConfigured,
                         planDrivingRoute = planDrivingRoute,
                         resolveRoutePlaceCandidates = resolveRoutePlaceCandidates,
-                        initialRoutePlan = plannedRoute,
-                        onRoutePlanChanged = { route ->
-                            if (route == null && plannedRoute != null) {
-                                scope.launchSafely(snackbarState, "Eski rota korunuyor; yeni tercih kaydedilemedi.") {
-                                    settingsRepository.saveDrivingRoute(null)
-                                    plannedRoute = null
-                                }
-                            }
-                        },
+                        initialRoutePlan = plannedRoute?.takeIf { !routeStationTargetActive },
+                        // Editing a draft must not erase the last successfully saved route.
+                        onRoutePlanChanged = {},
                         onSaveRoutePlan = { route ->
                             try {
                                 settingsRepository.saveDrivingRoute(route)

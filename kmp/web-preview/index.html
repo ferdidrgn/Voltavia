@@ -26,13 +26,13 @@
   <div class="shell">
     <aside class="sidebar" aria-label="Ana gezinme">
       <div class="brand"><div class="logo">ϟ</div><div><strong>VOLTAVIA</strong><small>electric mobility</small></div></div>
-      <nav class="nav"><button class="active"><span>⌂</span><span class="nav-label">Ana sayfa</span></button><button><span>⌖</span><span class="nav-label">İstasyonlar</span></button><button><span>↗</span><span class="nav-label">Yol planı</span></button><button><span>⚡</span><span class="nav-label">Aracım</span></button></nav>
+      <nav class="nav" aria-label="Araç önizlemesi gezinme"><button class="active" data-target="vehicleOverview" aria-current="location"><span>◈</span><span class="nav-label">Araç özeti</span></button><button data-target="catalogList"><span>⌖</span><span class="nav-label">Araç kataloğu</span></button><button data-target="profileSummary"><span>⚙</span><span class="nav-label">Profil ayarları</span></button></nav>
       <div class="side-foot"><b>Aracın hazır</b><p>Profilindeki batarya ve konnektör bilgileri rota tahmininde kullanılır.</p></div>
     </aside>
     <main>
       <header class="topbar"><div class="crumb">Voltavia <span> / </span> <b>Ana sayfa</b></div><div class="top-actions"><button class="theme-button" id="themeToggle" aria-label="Renk temasını değiştir">◐ Tema</button><button class="avatar" aria-label="Ferdi profili">F</button></div></header>
       <section class="welcome"><div><div class="eyebrow">SÜRÜŞÜNÜ KİŞİSELLEŞTİR</div><h1>Merhaba, Ferdi</h1><p>Aracını seç; Voltavia menzil ve şarj önerilerini ona göre hazırlasın.</p></div><div class="location">⌖ İstanbul · Türkiye</div></section>
-      <section class="grid" aria-label="Seçili araç ve batarya özeti">
+      <section class="grid" id="vehicleOverview" aria-label="Seçili araç ve batarya özeti">
         <article class="card vehicle-card">
           <div class="card-top"><span class="label">AKTİF ARAÇ</span><span class="pill" id="connectorPill">CCS2 konnektör</span></div>
           <h2 id="vehicleName">Togg T10X</h2><div class="trim" id="vehicleTrim">V1 RWD · Uzun Menzil</div>
@@ -46,7 +46,7 @@
       </section>
       <section class="lower">
         <article class="card catalog-card"><div class="section-head"><h3>Elektrikli araç kataloğu</h3><span id="catalogCount">10 varyant</span></div><p class="sub">Aracını seçtiğinde ana sayfa ve profil özeti güncellenir.</p><div id="catalogList"></div></article>
-        <article class="card summary-card"><h3>Araç profili ve ayarlar</h3><p class="sub">Bu profil rota enerji hesabında kullanılır.</p><div class="summary-points"><div class="point"><span>Seçili araç</span><b id="summaryName">Togg T10X</b></div><div class="point"><span>Batarya kapasitesi</span><b><span id="summaryCapacity">89</span> kWh</b></div><div class="point"><span>Profil tüketimi</span><b><span id="summaryConsumption">170</span> Wh/km</b></div><div class="point"><span>Korunan rezerv</span><b><span id="summaryReserve">15</span>%</b></div></div><div class="note">Katalog değerleri varyant/yıla göre değişebilir. Seçimden sonra batarya, soket, tüketim ve rezervi ruhsatındaki veya üretici sayfasındaki bilgiyle düzenle.</div><div class="source">Araç teknik bilgileri üretici Türkiye sayfalarından elle derlenen başlangıç değerleridir. Batarya yüzdesi ve tüketim kullanıcının girdiği profil bilgisidir.</div></article>
+        <article class="card summary-card" id="profileSummary"><h3>Araç profili ve ayarlar</h3><p class="sub">Bu profil rota enerji hesabında kullanılır.</p><div class="summary-points"><div class="point"><span>Seçili araç</span><b id="summaryName">Togg T10X</b></div><div class="point"><span>Batarya kapasitesi</span><b><span id="summaryCapacity">89</span> kWh</b></div><div class="point"><span>Profil tüketimi</span><b><span id="summaryConsumption">170</span> Wh/km</b></div><div class="point"><span>Korunan rezerv</span><b><span id="summaryReserve">15</span>%</b></div></div><div class="note">Katalog değerleri varyant/yıla göre değişebilir. Seçimden sonra batarya, soket, tüketim ve rezervi ruhsatındaki veya üretici sayfasındaki bilgiyle düzenle.</div><div class="source">Araç teknik bilgileri üretici Türkiye sayfalarından elle derlenen başlangıç değerleridir. Batarya yüzdesi ve tüketim kullanıcının girdiği profil bilgisidir.</div></article>
       </section>
     </main>
   </div>
@@ -65,7 +65,19 @@
       {id:'kia-ev3-long',brand:'Kia',model:'EV3',trim:'Long Range',battery:81,range:604,connector:'CCS2'}
     ];
     const defaults={id:'togg-t10x-long',batteryPct:64,reserve:15,capacity:89,consumption:170};
-    let active={...defaults,...JSON.parse(localStorage.getItem('voltavia-web-vehicle')||'{}')};
+    const safeRead=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key)||'null')??fallback}catch{return fallback}};
+    const safeWrite=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value));return true}catch{return false}};
+    const storedProfile=safeRead('voltavia-web-vehicle',{});
+    const isNumberIn=(value,min,max)=>Number.isFinite(value)&&value>=min&&value<=max;
+    let active={
+      ...defaults,
+      ...(storedProfile&&typeof storedProfile==='object'&&!Array.isArray(storedProfile)?storedProfile:{}),
+    };
+    if(!catalog.some(item=>item.id===active.id))active.id=defaults.id;
+    if(!isNumberIn(active.batteryPct,0,100))active.batteryPct=defaults.batteryPct;
+    if(!isNumberIn(active.reserve,0,50))active.reserve=defaults.reserve;
+    if(!isNumberIn(active.capacity,20,200))active.capacity=defaults.capacity;
+    if(!isNumberIn(active.consumption,50,1000))active.consumption=defaults.consumption;
     const el=id=>document.getElementById(id);
     const fullName=v=>`${v.brand} ${v.model}`;
     function render(){
@@ -76,10 +88,21 @@
       el('catalogList').innerHTML=catalog.slice(0,5).map(item=>`<div class="catalog-row"><div class="car-icon" aria-hidden="true">⚡</div><div class="catalog-copy"><b>${fullName(item)} · ${item.trim}</b><small>${item.battery} kWh · ${item.connector}${item.range?` · WLTP ${item.range} km`:''}</small></div><button class="choose" data-id="${item.id}" aria-label="${fullName(item)} aracını seç">${item.id===active.id?'Seçili':'Seç'}</button></div>`).join('');
       document.querySelectorAll('[data-id]').forEach(button=>button.addEventListener('click',()=>select(button.dataset.id)));
     }
-    function select(id){const v=catalog.find(x=>x.id===id);if(!v)return;active={...active,id:v.id,capacity:v.battery,consumption:v.range?Math.floor(v.battery*1000/v.range):180,connector:v.connector};localStorage.setItem('voltavia-web-vehicle',JSON.stringify(active));render();el('toast').classList.add('show');setTimeout(()=>el('toast').classList.remove('show'),1800)}
+    function select(id){const v=catalog.find(x=>x.id===id);if(!v)return;active={...active,id:v.id,capacity:v.battery,consumption:v.range?Math.floor(v.battery*1000/v.range):180,connector:v.connector};const saved=safeWrite('voltavia-web-vehicle',active);render();el('toast').textContent=saved?'Araç profili kaydedildi':'Araç seçildi · Bu tarayıcı tercihi saklayamadı';el('toast').classList.add('show');setTimeout(()=>el('toast').classList.remove('show'),2400)}
     el('openPicker').addEventListener('click',()=>document.getElementById('catalogList').scrollIntoView({behavior:'smooth',block:'center'}));
-    el('themeToggle').addEventListener('click',()=>document.body.dataset.theme=document.body.dataset.theme==='rose'?'harbor':'rose');
-    document.querySelectorAll('.nav button').forEach((b,i)=>b.addEventListener('click',()=>{document.querySelectorAll('.nav button').forEach(x=>x.classList.remove('active'));b.classList.add('active');if(i===3)document.getElementById('catalogList').scrollIntoView({behavior:'smooth',block:'center'})}));
+    const themes=['harbor','rose'];
+    const savedTheme=safeRead('voltavia-web-theme','harbor');
+    document.body.dataset.theme=themes.includes(savedTheme)?savedTheme:'harbor';
+    const themeButton=el('themeToggle');
+    const updateThemeControl=()=>{themeButton.setAttribute('aria-pressed',String(document.body.dataset.theme==='rose'));themeButton.textContent=document.body.dataset.theme==='rose'?'◐ Tema · Canlı':'◐ Tema · Gece'};
+    updateThemeControl();
+    themeButton.addEventListener('click',()=>{document.body.dataset.theme=document.body.dataset.theme==='rose'?'harbor':'rose';const saved=safeWrite('voltavia-web-theme',document.body.dataset.theme);updateThemeControl();if(!saved){el('toast').textContent='Tema değişti · Bu tarayıcı tercihi saklayamadı';el('toast').classList.add('show');setTimeout(()=>el('toast').classList.remove('show'),2400)}});
+    document.querySelectorAll('.nav button[data-target]').forEach(button=>button.addEventListener('click',()=>{
+      const target=document.getElementById(button.dataset.target);if(!target)return;
+      document.querySelectorAll('.nav button').forEach(item=>{item.classList.remove('active');item.removeAttribute('aria-current')});
+      button.classList.add('active');button.setAttribute('aria-current','location');
+      target.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'center'});
+    }));
     render();
   </script>
 </body>

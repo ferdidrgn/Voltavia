@@ -37,6 +37,7 @@ import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaElectricInk
 import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaElectricLime
 import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaIcon
 import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaIconKind
+import com.ferdidrgn.voltavia.kmp.core.model.hasNotificationAttention
 import org.jetbrains.compose.resources.stringResource
 import com.ferdidrgn.voltavia.kmp.generated.resources.Res
 import com.ferdidrgn.voltavia.kmp.generated.resources.nearby_location_needed_detail
@@ -70,7 +71,7 @@ fun NotificationCenterScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val needsAttention = catalogLoadFailed || catalogRefreshWarning != null || nearbyFailure != null
+    val needsAttention = hasNotificationAttention(catalogLoadFailed, catalogRefreshWarning, nearbyFailure)
     LazyColumn(
         modifier = modifier.fillMaxSize()
             .windowInsetsPadding(WindowInsets.statusBars)

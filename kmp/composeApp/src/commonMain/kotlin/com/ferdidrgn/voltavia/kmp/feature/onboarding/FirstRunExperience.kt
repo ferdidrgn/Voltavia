@@ -14,6 +14,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -63,6 +65,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.contentDescription
 import org.jetbrains.compose.resources.painterResource
 import com.ferdidrgn.voltavia.kmp.generated.resources.Res
 import com.ferdidrgn.voltavia.kmp.generated.resources.voltavia_onboarding_hero
@@ -210,13 +215,19 @@ fun VoltaviaOnboarding(onFinish: () -> Unit, onSkip: () -> Unit, onBackToSplash:
     val targetProgress = (index + 1) / steps.size.toFloat()
     val progress = if (reduceMotion) targetProgress else
         animateFloatAsState(targetProgress, tween(260), label = "onboarding-progress").value
-    Box(Modifier.fillMaxSize().background(Color(0xFF07130D))) {
-        Image(painter = painterResource(Res.drawable.voltavia_onboarding_hero),
-            contentDescription = "Doğa içindeki şarj noktasında elektrikli araç",
-            contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-            0f to Color(0x3007130D), .34f to Color(0x0507130D), .53f to Color(0x2507130D), .72f to Color(0xC807130D), 1f to Color(0xF507130D),
-        )))
+    val energyPulse = if (reduceMotion) 1f else run {
+        val transition = rememberInfiniteTransition(label = "onboarding-energy")
+        val pulse by transition.animateFloat(
+            0.88f,
+            1f,
+            infiniteRepeatable(tween(760), RepeatMode.Reverse),
+            label = "onboarding-energy-pulse",
+        )
+        pulse
+    }
+    Box(Modifier.fillMaxSize().background(
+        Brush.verticalGradient(listOf(Color(0xFF173B26), Color(0xFF0D2519), Color(0xFF07130D))),
+    )) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 24.dp, vertical = 12.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -253,6 +264,8 @@ fun VoltaviaOnboarding(onFinish: () -> Unit, onSkip: () -> Unit, onBackToSplash:
                     ) { page ->
                         val current = steps[page]
                         Column(Modifier.fillMaxWidth()) {
+                            WelcomeStepIllustration(current, page, height = 226.dp, pulse = energyPulse)
+                            Spacer(Modifier.height(17.dp))
                             Surface(shape = RoundedCornerShape(100.dp), color = Color(0x42FFFFFF),
                                 border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .45f))) {
                                 Row(Modifier.padding(horizontal = 13.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically,
@@ -343,37 +356,211 @@ private fun OnboardingJourneyTrack(page: Int) {
 
 @Composable
 private fun WelcomeStepIllustration(step: WelcomeStep, page: Int, height: androidx.compose.ui.unit.Dp, pulse: Float) {
-    val colors = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(32.dp), color = colors.surfaceContainerHigh,
-        border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .5f)),
-        modifier = Modifier.fillMaxWidth().height(height)) {
+    val cardShape = when (page) {
+        0 -> RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp, bottomEnd = 34.dp, bottomStart = 12.dp)
+        1 -> RoundedCornerShape(topStart = 34.dp, topEnd = 12.dp, bottomEnd = 34.dp, bottomStart = 34.dp)
+        else -> RoundedCornerShape(topStart = 12.dp, topEnd = 34.dp, bottomEnd = 34.dp, bottomStart = 34.dp)
+    }
+    when (page) {
+        0 -> PhotoDiscoveryIllustration(step, height, pulse, cardShape)
+        1 -> StationMapIllustration(step, height, pulse, cardShape)
+        else -> VehiclePreferencesIllustration(step, height, pulse, cardShape)
+    }
+}
+
+@Composable
+private fun PhotoDiscoveryIllustration(
+    step: WelcomeStep,
+    height: androidx.compose.ui.unit.Dp,
+    pulse: Float,
+    shape: RoundedCornerShape,
+) {
+    Surface(
+        shape = shape,
+        color = Color(0xFF24362A),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .56f)),
+        shadowElevation = 14.dp,
+        modifier = Modifier.fillMaxWidth().height(height)
+            .semantics { contentDescription = "Şarj noktasına bağlı elektrikli araç; istasyonları keşfet" },
+    ) {
         Box(Modifier.fillMaxSize()) {
-            Image(painterResource(Res.drawable.voltavia_onboarding_hero),
-                contentDescription = listOf("Şarj noktasına bağlı elektrikli araç", "Doğa içindeki şarj istasyonunda elektrikli araç", "Yola çıkmaya hazır elektrikli araç")[page],
-                contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            Surface(shape = RoundedCornerShape(100.dp), color = colors.surface.copy(alpha = .95f),
-                border = androidx.compose.foundation.BorderStroke(1.dp, colors.onSurface.copy(alpha = .08f)),
-                modifier = Modifier.align(Alignment.TopStart).padding(14.dp)) {
-                Text(listOf("01  ·  KEŞFET", "02  ·  KARŞILAŞTIR", "03  ·  KİŞİSELLEŞTİR")[page],
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    color = colors.onSurface, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = .55.sp)
-            }
-            Surface(shape = RoundedCornerShape(20.dp), color = Color(0xEFFFFFFF),
+            Image(
+                painter = painterResource(Res.drawable.voltavia_onboarding_hero),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                0f to Color(0x1607130D), .48f to Color.Transparent, 1f to Color(0xB807130D),
+            )))
+            ArtEyebrow("01  ·  KEŞFET", Modifier.align(Alignment.TopStart).padding(14.dp))
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = Color(0xEFFFFFFF),
                 border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .72f)),
-                shadowElevation = 12.dp, modifier = Modifier.align(Alignment.BottomEnd).padding(15.dp)) {
+                shadowElevation = 12.dp,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp),
+            ) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(shape = CircleShape, color = step.accent.copy(alpha = .16f), modifier = Modifier.size(31.dp)) {
-                        Box(contentAlignment = Alignment.Center) {
-                            VoltaviaIcon(step.icon, step.accent, size = 18.dp, contentDescription = null)
-                        }
-                    }
-                    VoltaviaIcon(VoltaviaIconKind.Bolt, Color(0xFF397018), size = 19.dp,
-                        modifier = Modifier.graphicsLayer { scaleX = pulse; scaleY = pulse }, contentDescription = null)
-                    Text(listOf("ŞARJ NOKTALARINI BUL", "BİLGİLERİ KARŞILAŞTIR", "TERCİHLERİNİ SEÇ")[page],
-                        color = Color(0xFF193322), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    IconMedallion(step.icon, step.accent)
+                    EnergyBolt(pulse)
+                    Text("ŞARJ NOKTALARINI BUL", color = VoltaviaElectricInk,
+                        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun StationMapIllustration(
+    step: WelcomeStep,
+    height: androidx.compose.ui.unit.Dp,
+    pulse: Float,
+    shape: RoundedCornerShape,
+) {
+    Surface(
+        shape = shape,
+        color = Color(0xFFDDEBDD),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .82f)),
+        shadowElevation = 12.dp,
+        modifier = Modifier.fillMaxWidth().height(height)
+            .semantics { contentDescription = "İstasyon keşfi için örnek harita görünümü ve arama filtreleri" },
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            Canvas(Modifier.fillMaxSize()) {
+                val path = Path().apply {
+                    moveTo(size.width * .08f, size.height * .82f)
+                    cubicTo(size.width * .24f, size.height * .68f, size.width * .29f, size.height * .42f, size.width * .48f, size.height * .45f)
+                    cubicTo(size.width * .66f, size.height * .49f, size.width * .72f, size.height * .22f, size.width * .95f, size.height * .14f)
+                }
+                drawPath(path, Color(0xFF8EB59B).copy(alpha = .60f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 13.dp.toPx()))
+                drawPath(path, Color(0xFFF7FBF2), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 7.dp.toPx()))
+                drawLine(Color(0xFFB7CFBE), Offset(size.width * .04f, size.height * .23f), Offset(size.width * .94f, size.height * .73f), strokeWidth = 2.dp.toPx())
+                drawLine(Color(0xFFB7CFBE), Offset(size.width * .15f, size.height * .96f), Offset(size.width * .62f, size.height * .07f), strokeWidth = 2.dp.toPx())
+                drawCircle(Color(0x4065B88B), radius = 34.dp.toPx(), center = Offset(size.width * .73f, size.height * .52f))
+            }
+            ArtEyebrow("02  ·  İSTASYONLAR", Modifier.align(Alignment.TopStart).padding(14.dp))
+            Surface(
+                shape = RoundedCornerShape(19.dp), color = Color(0xFFF9FCF6),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White), shadowElevation = 10.dp,
+                modifier = Modifier.align(Alignment.BottomStart).padding(13.dp),
+            ) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        IconMedallion(VoltaviaIconKind.MapPin, Color(0xFF26744D))
+                        Text("HARİTADA KEŞFET", color = VoltaviaElectricInk,
+                            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    }
+                    Text("Soket  ·  Güç  ·  Operatör", color = Color(0xFF476454),
+                        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium)
+                }
+            }
+            MapPinMarker(Modifier.align(Alignment.Center).offset(x = 80.dp, y = 4.dp), selected = true, pulse = pulse)
+            MapPinMarker(Modifier.align(Alignment.TopEnd).padding(top = 70.dp, end = 65.dp), selected = false, pulse = 1f)
+        }
+    }
+}
+
+@Composable
+private fun VehiclePreferencesIllustration(
+    step: WelcomeStep,
+    height: androidx.compose.ui.unit.Dp,
+    pulse: Float,
+    shape: RoundedCornerShape,
+) {
+    Surface(
+        shape = shape,
+        color = Color(0xFFE7EDE2),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .86f)),
+        shadowElevation = 12.dp,
+        modifier = Modifier.fillMaxWidth().height(height)
+            .semantics { contentDescription = "Araç tercihini ve şarj soketi ayarlarını kişiselleştirme illüstrasyonu" },
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            Surface(
+                shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp, bottomEnd = 26.dp, bottomStart = 8.dp),
+                color = Color(0xFF173B2A),
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = 17.dp).size(width = 154.dp, height = 138.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Surface(shape = CircleShape, color = Color(0xFF255840), modifier = Modifier.size(104.dp)) { }
+                    VoltaviaIcon(VoltaviaIconKind.Car, Color(0xFFEAF5DF), size = 76.dp, contentDescription = null)
+                    Surface(shape = CircleShape, color = VoltaviaElectricLime, modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp).size(35.dp)) {
+                        Box(contentAlignment = Alignment.Center) { EnergyBolt(pulse) }
+                    }
+                }
+            }
+            ArtEyebrow("03  ·  TERCİHLERİN", Modifier.align(Alignment.TopStart).padding(14.dp))
+            Column(Modifier.align(Alignment.BottomStart).padding(start = 14.dp, bottom = 13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("ARACINA GÖRE", color = VoltaviaElectricInk, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Black)
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    PreferencePill("Soket", VoltaviaElectricLime)
+                    PreferencePill("Görünüm", Color(0xFF69CBB5))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtEyebrow(text: String, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(topStart = 15.dp, topEnd = 15.dp, bottomEnd = 15.dp, bottomStart = 5.dp),
+        color = Color(0xF5F8FAF2),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .8f)),
+        shadowElevation = 4.dp,
+    ) {
+        Text(text, Modifier.padding(horizontal = 11.dp, vertical = 8.dp), color = VoltaviaElectricInk,
+            style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = .5.sp)
+    }
+}
+
+@Composable
+private fun IconMedallion(kind: VoltaviaIconKind, tint: Color) {
+    Surface(shape = CircleShape, color = tint.copy(alpha = .14f), modifier = Modifier.size(32.dp)) {
+        Box(contentAlignment = Alignment.Center) { VoltaviaIcon(kind, tint, size = 18.dp, contentDescription = null) }
+    }
+}
+
+@Composable
+private fun EnergyBolt(pulse: Float) {
+    VoltaviaIcon(
+        VoltaviaIconKind.Bolt, Color(0xFF397018), size = 19.dp,
+        modifier = Modifier.graphicsLayer { scaleX = pulse; scaleY = pulse }, contentDescription = null,
+    )
+}
+
+@Composable
+private fun MapPinMarker(modifier: Modifier, selected: Boolean, pulse: Float) {
+    Surface(
+        modifier = modifier.then(if (selected) Modifier.graphicsLayer { scaleX = pulse; scaleY = pulse } else Modifier)
+            .size(if (selected) 42.dp else 34.dp),
+        shape = CircleShape,
+        color = if (selected) VoltaviaElectricLime else Color(0xFF28784F),
+        border = androidx.compose.foundation.BorderStroke(2.dp, Color.White),
+        shadowElevation = if (selected) 9.dp else 5.dp,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            VoltaviaIcon(VoltaviaIconKind.Bolt, if (selected) VoltaviaElectricInk else Color.White, size = 20.dp, contentDescription = null)
+        }
+    }
+}
+
+@Composable
+private fun PreferencePill(text: String, tint: Color) {
+    Surface(
+        shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomEnd = 14.dp, bottomStart = 5.dp),
+        color = Color(0xFFF9FCF6),
+        border = androidx.compose.foundation.BorderStroke(1.dp, tint.copy(alpha = .65f)),
+        shadowElevation = 3.dp,
+    ) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Surface(shape = CircleShape, color = tint, modifier = Modifier.size(7.dp)) { }
+            Text(text, color = VoltaviaElectricInk, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
         }
     }
 }

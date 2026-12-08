@@ -150,7 +150,11 @@ fun RoutePlannerScreen(
             Spacer(Modifier.height(12.dp))
             Surface(color = colors.primaryContainer, contentColor = colors.onPrimaryContainer, shape = RoundedCornerShape(16.dp)) {
                 Text(
-                    "Seçilen şarj istasyonu hedef olarak eklendi: $stationDestinationLabel",
+                    if (destinationCoordinate != null) {
+                        "Harita konumu bulunan istasyon hedef seçildi: $stationDestinationLabel"
+                    } else {
+                        "İstasyon hedefi: $stationDestinationLabel. Rota oluşturmadan önce adres eşleşmesini kontrol et."
+                    },
                     modifier = Modifier.fillMaxWidth().padding(14.dp),
                     style = MaterialTheme.typography.bodyMedium,
                 )

@@ -40,7 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
@@ -126,7 +126,8 @@ fun StationsScreen(
     onToggleFavorite: (ChargingStation) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val stackTextActions = LocalDensity.current.fontScale >= 1.3f || LocalConfiguration.current.screenWidthDp <= 360
+    val windowWidthDp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val stackTextActions = LocalDensity.current.fontScale >= 1.3f || windowWidthDp <= 360.dp
     val hasPowerData = remember(regionStations) { regionStations.any { it.powerKw != null } }
     val connectorOptions = remember(regionStations) {
         regionStations.flatMap { it.connectors }
