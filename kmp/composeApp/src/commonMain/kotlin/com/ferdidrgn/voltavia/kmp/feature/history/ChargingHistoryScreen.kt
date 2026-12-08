@@ -30,6 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -68,6 +69,8 @@ fun ChargingHistoryScreen(
     manualEntriesNeedRecovery: Boolean = false,
     onSaveManualEntry: suspend (ManualChargeEntry) -> Boolean,
     onDeleteManualEntry: suspend (String) -> Boolean,
+    openEntryRequestKey: Int? = null,
+    onEntryRequestConsumed: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showEntryDialog by rememberSaveable { mutableStateOf(false) }
@@ -81,6 +84,18 @@ fun ChargingHistoryScreen(
     var savingEntry by remember { mutableStateOf(false) }
     var saveFailed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(openEntryRequestKey) {
+        if (openEntryRequestKey != null) {
+            if (!manualEntriesNeedRecovery) {
+                editingEntryId = null
+                saveFailed = false
+                showEntryDialog = true
+            } else {
+                showRecoveryHelp = true
+            }
+            onEntryRequestConsumed()
+        }
+    }
     if (showRecoveryHelp) {
         AlertDialog(
             onDismissRequest = { showRecoveryHelp = false },

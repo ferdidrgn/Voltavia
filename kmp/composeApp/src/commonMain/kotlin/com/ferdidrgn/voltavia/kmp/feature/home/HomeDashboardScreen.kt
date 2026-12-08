@@ -67,6 +67,7 @@ import com.ferdidrgn.voltavia.kmp.core.designsystem.CatalogRetryAction
 import com.ferdidrgn.voltavia.kmp.core.model.ChargingStation
 import com.ferdidrgn.voltavia.kmp.core.model.hasNotificationAttention
 import com.ferdidrgn.voltavia.kmp.core.model.ManualChargeEntry
+import com.ferdidrgn.voltavia.kmp.core.data.StationFilterProfile
 import com.ferdidrgn.voltavia.kmp.core.domain.analytics.StationInsightScope
 import com.ferdidrgn.voltavia.kmp.core.domain.analytics.filterStationInsights
 import com.ferdidrgn.voltavia.kmp.core.model.VehicleProfile
@@ -101,6 +102,9 @@ fun HomeDashboardScreen(
     operatorPreviews: List<OperatorSummary>,
     favoriteStations: List<ChargingStation>,
     manualChargeEntries: List<ManualChargeEntry> = emptyList(),
+    manualChargeEntriesNeedRecovery: Boolean = false,
+    savedFilterProfiles: List<StationFilterProfile> = emptyList(),
+    savedFilterProfilesNeedRecovery: Boolean = false,
     insightFavoriteIds: Set<String> = favoriteStations.mapTo(mutableSetOf()) { it.id },
     favoriteCount: Int,
     catalogCount: Int,
@@ -127,6 +131,8 @@ fun HomeDashboardScreen(
     onOpenRoute: () -> Unit,
     onOpenVehicle: () -> Unit,
     onOpenHistory: () -> Unit,
+    onOpenHistoryToAddEntry: () -> Unit = onOpenHistory,
+    onApplySavedFilterProfile: (StationFilterProfile) -> Unit = {},
     onOpenOperator: (String) -> Unit,
     onOpenInsightResults: (StationInsightScope) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -262,6 +268,14 @@ fun HomeDashboardScreen(
                 HomeQuickAction(stringResource(Res.string.home_action_station_search), VoltaviaIconKind.Bolt, colors.secondaryContainer, colors.onSecondaryContainer, onOpenStations),
                 HomeQuickAction(stringResource(Res.string.home_action_route_plan), VoltaviaIconKind.Route, colors.tertiaryContainer, colors.onTertiaryContainer, onOpenRoute),
                 HomeQuickAction(stringResource(Res.string.home_action_vehicle), VoltaviaIconKind.Car, colors.surfaceVariant, colors.onSurface, onOpenVehicle),
+                HomeQuickAction(
+                    label = "Manuel kayıt",
+                    icon = VoltaviaIconKind.Bolt,
+                    container = VoltaviaElectricLime,
+                    content = VoltaviaElectricInk,
+                    onClick = onOpenHistoryToAddEntry,
+                    enabled = !manualChargeEntriesNeedRecovery,
+                ),
             )
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -270,6 +284,42 @@ fun HomeDashboardScreen(
             ) {
                 items(quickActions, key = { it.label }, contentType = { "quick-action" }) { action ->
                     HomeQuickActionButton(action)
+                }
+            }
+            if (savedFilterProfiles.isNotEmpty() || savedFilterProfilesNeedRecovery) {
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    if (savedFilterProfilesNeedRecovery) "Kaydedilmiş aramalar okunamadı"
+                    else "Kaydedilmiş aramalar",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.onSurface,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (savedFilterProfilesNeedRecovery) {
+                    Text(
+                        "Kayıtlı arama verisi korunuyor; güvenli biçimde okunamadığı için burada uygulanmıyor.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                } else {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(horizontal = 2.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("home-saved-filter-profiles"),
+                    ) {
+                        items(savedFilterProfiles.take(3), key = { it.name }, contentType = { "saved-filter-profile" }) { profile ->
+                            FilterChip(
+                                selected = false,
+                                onClick = { onApplySavedFilterProfile(profile) },
+                                label = { Text(profile.name, maxLines = 1) },
+                                leadingIcon = {
+                                    VoltaviaIcon(VoltaviaIconKind.Search, colors.primary, size = 18.dp)
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("home-saved-filter-${profile.name}"),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -598,6 +648,7 @@ private data class HomeQuickAction(
     val container: Color,
     val content: Color,
     val onClick: () -> Unit,
+    val enabled: Boolean = true,
 )
 
 @Composable
@@ -685,6 +736,7 @@ private fun HomeQuickActionButton(action: HomeQuickAction) {
     ) {
         Surface(
             onClick = action.onClick,
+            enabled = action.enabled,
             shape = CircleShape,
             color = action.container,
             contentColor = action.content,

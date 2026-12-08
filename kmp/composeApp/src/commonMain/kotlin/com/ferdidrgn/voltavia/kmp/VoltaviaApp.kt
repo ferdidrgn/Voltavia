@@ -197,6 +197,8 @@ fun VoltaviaApp(
     var operatorReturnStation by remember { mutableStateOf<ChargingStation?>(null) }
     var selectedOperatorName by remember { mutableStateOf<String?>(null) }
     var historyReturnTab by remember { mutableStateOf(AppTab.Home) }
+    var historyOpenEntryRequest by remember { mutableStateOf<Int?>(null) }
+    var historyOpenEntryGeneration by remember { mutableIntStateOf(0) }
     var vehicleReturnTab by remember { mutableStateOf(AppTab.Home) }
     var notificationsReturnTab by remember { mutableStateOf(AppTab.Home) }
     var stationsReturnTab by remember { mutableStateOf(AppTab.Home) }
@@ -757,6 +759,9 @@ fun VoltaviaApp(
                         operatorPreviews = operatorPreviews,
                         favoriteStations = favoriteStations,
                         manualChargeEntries = manualChargeEntries,
+                        manualChargeEntriesNeedRecovery = manualChargeEntriesNeedRecovery,
+                        savedFilterProfiles = stationFilterProfiles,
+                        savedFilterProfilesNeedRecovery = stationFilterProfilesNeedRecovery,
                         insightFavoriteIds = expandStationFavoriteIds(discoveryState.favoriteIds, communityStationAliases),
                         favoriteCount = discoveryState.favoriteIds.size,
                         catalogCount = stationCatalog.stations.size,
@@ -792,6 +797,41 @@ fun VoltaviaApp(
                         onOpenRoute = openRoutePlanner,
                         onOpenVehicle = openVehicleProfile,
                         onOpenHistory = { historyReturnTab = AppTab.Home; selectedTab = AppTab.History },
+                        onOpenHistoryToAddEntry = {
+                            historyReturnTab = AppTab.Home
+                            historyOpenEntryGeneration++
+                            historyOpenEntryRequest = historyOpenEntryGeneration
+                            selectedTab = AppTab.History
+                        },
+                        onApplySavedFilterProfile = { profile ->
+                            if (profile.filter == "Araç uyumlu" && !vehicleProfileConfigured) {
+                                openVehicleProfile()
+                                scope.launchSafely(snackbarState) {
+                                    snackbarState.showSnackbar("Bu kayıtlı filtreyi kullanmak için önce araç profilini ayarla.")
+                                }
+                            } else {
+                                val filter = if (profile.filter == "Uygun" && currentCatalogUiSummary?.hasKnownAvailability != true) "Tümü" else profile.filter
+                                scope.launchSafely(snackbarState) {
+                                    settingsRepository.saveStationDiscoveryPreferences(
+                                        filter, profile.operatorName, profile.connector, profile.radiusKm,
+                                        profile.city, profile.district, profile.sortMode,
+                                    )
+                                    discoveryStateHolder.dispatch(StationDiscoveryAction.QueryChanged(profile.query))
+                                    discoveryStateHolder.dispatch(StationDiscoveryAction.FilterSelected(filter))
+                                    discoveryStateHolder.dispatch(StationDiscoveryAction.OperatorSelected(profile.operatorName))
+                                    discoveryStateHolder.dispatch(StationDiscoveryAction.ConnectorSelected(profile.connector))
+                                    discoveryStateHolder.dispatch(StationDiscoveryAction.RadiusSelected(profile.radiusKm))
+                                    discoveryStateHolder.dispatch(StationDiscoveryAction.RegionSelected(profile.city, profile.district))
+                                    discoveryStateHolder.dispatch(StationDiscoveryAction.SortSelected(profile.sortMode))
+                                    focusStationSearchOnOpen = false
+                                    stationsReturnTab = AppTab.Home
+                                    selectedTab = AppTab.Stations
+                                    if (filter != profile.filter) {
+                                        snackbarState.showSnackbar("Uygunluk şu an doğrulanamıyor; istasyon kataloğu gösteriliyor.")
+                                    }
+                                }
+                            }
+                        },
                         onOpenOperator = openOperator,
                         onOpenInsightResults = { scopeFilter ->
                             val filter = when (scopeFilter) {
@@ -1143,6 +1183,8 @@ fun VoltaviaApp(
                                 false
                             }
                         },
+                        openEntryRequestKey = historyOpenEntryRequest,
+                        onEntryRequestConsumed = { historyOpenEntryRequest = null },
                         onExploreStations = {
                             openStationDiscovery("Tümü", returnTab = AppTab.History)
                         },
