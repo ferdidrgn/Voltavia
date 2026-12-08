@@ -132,6 +132,7 @@ fun HomeDashboardScreen(
     onOpenVehicle: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenHistoryToAddEntry: () -> Unit = onOpenHistory,
+    onOpenAllSavedSearches: () -> Unit = onOpenStations,
     onApplySavedFilterProfile: (StationFilterProfile) -> Unit = {},
     onOpenOperator: (String) -> Unit,
     onOpenInsightResults: (StationInsightScope) -> Unit = {},
@@ -286,15 +287,42 @@ fun HomeDashboardScreen(
                     HomeQuickActionButton(action)
                 }
             }
+            if (manualChargeEntriesNeedRecovery) {
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    color = colors.errorContainer.copy(alpha = .58f),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        Modifier.padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Manuel kayıtlar okunamıyor; veriler korunuyor.",
+                            color = colors.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onOpenHistory) { Text("Ayrıntı") }
+                    }
+                }
+            }
             if (savedFilterProfiles.isNotEmpty() || savedFilterProfilesNeedRecovery) {
                 Spacer(Modifier.height(14.dp))
-                Text(
-                    if (savedFilterProfilesNeedRecovery) "Kaydedilmiş aramalar okunamadı"
-                    else "Kaydedilmiş aramalar",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.onSurface,
-                    fontWeight = FontWeight.Bold,
-                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (savedFilterProfilesNeedRecovery) "Kaydedilmiş aramalar okunamadı"
+                        else "Kaydedilmiş aramalar",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.onSurface,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (!savedFilterProfilesNeedRecovery && savedFilterProfiles.size > 3) {
+                        TextButton(onClick = onOpenAllSavedSearches) { Text("Tümünü gör") }
+                    }
+                }
                 if (savedFilterProfilesNeedRecovery) {
                     Text(
                         "Kayıtlı arama verisi korunuyor; güvenli biçimde okunamadığı için burada uygulanmıyor.",
@@ -625,7 +653,8 @@ fun HomeDashboardScreen(
                         Text("ŞARJ GEÇMİŞİ", color = colors.primary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, letterSpacing = .7.sp)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            if (manualChargeEntries.isEmpty()) "Henüz manuel şarj kaydı yok. Kendi kayıtlarını ekleyip burada özetle."
+                            if (manualChargeEntriesNeedRecovery) "Kayıtlar okunamıyor; güvenlik için değiştirilmiyor."
+                            else if (manualChargeEntries.isEmpty()) "Henüz manuel şarj kaydı yok. Kendi kayıtlarını ekleyip burada özetle."
                             else "${manualChargeEntries.size} manuel kayıt · ${formatDecimalTr(manualChargeEntries.sumOf { it.energyKwh }, 1)} kWh enerji",
                             color = colors.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall,

@@ -111,6 +111,8 @@ fun StationsScreen(
     onOpenMap: () -> Unit,
     filterProfiles: List<StationFilterProfile>,
     filterProfilesNeedRecovery: Boolean = false,
+    savedProfilesRequestKey: Int? = null,
+    onSavedProfilesRequestConsumed: () -> Unit = {},
     onApplyFilterProfile: (StationFilterProfile) -> Unit,
     onSaveFilterProfile: (name: String, replaceName: String?) -> Unit,
     onDeleteFilterProfile: (String) -> Unit,
@@ -151,6 +153,12 @@ fun StationsScreen(
     var profileName by remember { mutableStateOf("") }
     var editingProfileName by remember { mutableStateOf<String?>(null) }
     var showProfileNameDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(savedProfilesRequestKey) {
+        if (savedProfilesRequestKey != null) {
+            if (!filterProfilesNeedRecovery) showProfilesDialog = true
+            onSavedProfilesRequestConsumed()
+        }
+    }
     LaunchedEffect(focusSearchOnEnter) {
         if (focusSearchOnEnter) {
             try {

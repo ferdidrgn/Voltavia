@@ -202,6 +202,8 @@ fun VoltaviaApp(
     var vehicleReturnTab by remember { mutableStateOf(AppTab.Home) }
     var notificationsReturnTab by remember { mutableStateOf(AppTab.Home) }
     var stationsReturnTab by remember { mutableStateOf(AppTab.Home) }
+    var savedProfilesRequest by remember { mutableStateOf<Int?>(null) }
+    var savedProfilesRequestGeneration by remember { mutableIntStateOf(0) }
     var routeReturnTab by remember { mutableStateOf(AppTab.Home) }
     var mapReturnTab by remember { mutableStateOf(AppTab.Home) }
     var selectedStation by remember { mutableStateOf<ChargingStation?>(null) }
@@ -803,6 +805,13 @@ fun VoltaviaApp(
                             historyOpenEntryRequest = historyOpenEntryGeneration
                             selectedTab = AppTab.History
                         },
+                        onOpenAllSavedSearches = {
+                            stationsReturnTab = AppTab.Home
+                            focusStationSearchOnOpen = false
+                            savedProfilesRequestGeneration++
+                            savedProfilesRequest = savedProfilesRequestGeneration
+                            selectedTab = AppTab.Stations
+                        },
                         onApplySavedFilterProfile = { profile ->
                             if (profile.filter == "Araç uyumlu" && !vehicleProfileConfigured) {
                                 openVehicleProfile()
@@ -1013,6 +1022,8 @@ fun VoltaviaApp(
                         },
                         filterProfiles = stationFilterProfiles,
                         filterProfilesNeedRecovery = stationFilterProfilesNeedRecovery,
+                        savedProfilesRequestKey = savedProfilesRequest,
+                        onSavedProfilesRequestConsumed = { savedProfilesRequest = null },
                         onApplyFilterProfile = { profile ->
                             if (profile.filter == "Araç uyumlu" && !vehicleProfileConfigured) {
                                 openVehicleProfile()
@@ -1127,6 +1138,7 @@ fun VoltaviaApp(
                         initialReservePercent = vehicle.reservePercent,
                         vehicle = vehicle,
                         vehicleProfileConfigured = vehicleProfileConfigured,
+                        candidateStations = stationCatalog.stations,
                         planDrivingRoute = planDrivingRoute,
                         resolveRoutePlaceCandidates = resolveRoutePlaceCandidates,
                         initialRoutePlan = plannedRoute?.takeIf { !routeStationTargetActive },
@@ -1148,6 +1160,7 @@ fun VoltaviaApp(
                             mapReturnTab = AppTab.Route
                             selectedTab = AppTab.Map
                         },
+                        onOpenStationDetails = { selectedStation = it },
                         modifier = Modifier.padding(insets),
                     )
 

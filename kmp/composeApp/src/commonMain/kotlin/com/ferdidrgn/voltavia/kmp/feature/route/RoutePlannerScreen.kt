@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
@@ -19,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -27,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +49,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ferdidrgn.voltavia.kmp.core.model.VehicleProfile
+import com.ferdidrgn.voltavia.kmp.core.model.ChargingStation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaTextField
 import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaCard
 import com.ferdidrgn.voltavia.kmp.core.domain.route.estimateRouteEnergy
@@ -75,11 +83,13 @@ fun RoutePlannerScreen(
     initialReservePercent: Int = 15,
     vehicle: VehicleProfile = VehicleProfile("Demo EV", 88, "CCS2", initialBatteryPercent, reservePercent = initialReservePercent),
     vehicleProfileConfigured: Boolean = false,
+    candidateStations: List<ChargingStation> = emptyList(),
     planDrivingRoute: PlanDrivingRoute,
     resolveRoutePlaceCandidates: ResolveRoutePlaceCandidates,
     onRoutePlanChanged: (DrivingRoutePlan?) -> Unit = {},
     onSaveRoutePlan: suspend (DrivingRoutePlan) -> Boolean = { true },
     onOpenRouteMap: () -> Unit = {},
+    onOpenStationDetails: (ChargingStation) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var origin by rememberSaveable(initialRequestKey) { mutableStateOf(initialOrigin) }
@@ -117,6 +127,34 @@ fun RoutePlannerScreen(
     var routeSaveFailed by remember { mutableStateOf(false) }
     var routePlan by remember(origin, destination, originCoordinate, destinationCoordinate, initialRoutePlan) {
         mutableStateOf(initialRoutePlan?.takeIf { initialPlanMatchesInputs })
+    }
+    var corridorRadiusKm by rememberSaveable(routePlan?.calculatedAtEpochMillis) { mutableStateOf(5f) }
+    var selectedCorridorStopIdsText by rememberSaveable(routePlan?.calculatedAtEpochMillis) {
+        mutableStateOf("")
+    }
+    val selectedCorridorStopIds = remember(selectedCorridorStopIdsText) {
+        selectedCorridorStopIdsText.split('\n').filter(String::isNotBlank).toSet()
+    }
+    var allCorridorCandidates by remember { mutableStateOf(emptyList<RouteCorridorStationCandidate>()) }
+    var corridorCandidatesLoading by remember { mutableStateOf(false) }
+    LaunchedEffect(routePlan, candidateStations) {
+        val activeRoute = routePlan
+        if (activeRoute == null) {
+            allCorridorCandidates = emptyList()
+        } else {
+            corridorCandidatesLoading = true
+            allCorridorCandidates = emptyList()
+            try {
+                allCorridorCandidates = withContext(Dispatchers.Default) {
+                    findRouteCorridorStationCandidates(activeRoute, candidateStations, 30.0)
+                }
+            } finally {
+                corridorCandidatesLoading = false
+            }
+        }
+    }
+    val corridorCandidates = remember(allCorridorCandidates, corridorRadiusKm) {
+        allCorridorCandidates.filter { it.approximateDistanceFromRouteKm <= corridorRadiusKm }
     }
     var routeFailure by remember(origin, destination) { mutableStateOf<RoutePlanningFailure?>(null) }
     val scope = rememberCoroutineScope()
@@ -534,6 +572,133 @@ fun RoutePlannerScreen(
                 )
                 }
             }
+            routePlan?.let { route ->
+                Spacer(Modifier.height(18.dp))
+                Text("Rota üzerindeki istasyon adayları", color = colors.onSurface, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Sadece koordinatı bulunan katalog kayıtları. Çizgiye kuş uçuşu yakınlık; yol sapması veya şarj önerisi değildir.",
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(5f, 15f, 30f).forEach { radius ->
+                        FilterChip(
+                            selected = corridorRadiusKm == radius,
+                            onClick = { corridorRadiusKm = radius },
+                            label = { Text("${radius.toInt()} km") },
+                        )
+                    }
+                }
+                if (corridorCandidatesLoading) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Rota çevresindeki koordinatlı istasyonlar taranıyor…", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                } else if (corridorCandidates.isEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Bu yarıçapta koordinatlı istasyon kaydı yok. Daha geniş alanı seçebilir veya haritada tüm istasyonları inceleyebilirsin.",
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        if (corridorCandidates.size > 12) "${corridorCandidates.size} aday · ilk 12 gösteriliyor, güzergâh sırasına göre"
+                        else "${corridorCandidates.size} aday · güzergâh sırasına göre",
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("route-corridor-stations"),
+                    ) {
+                        items(corridorCandidates.take(12), key = { it.station.id }, contentType = { "route-corridor-station" }) { candidate ->
+                            val station = candidate.station
+                            val selected = station.id in selectedCorridorStopIds
+                            Surface(
+                                color = if (selected) colors.primaryContainer else colors.surfaceVariant,
+                                shape = RoundedCornerShape(18.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant),
+                                modifier = Modifier.width(272.dp),
+                            ) {
+                                Column(Modifier.padding(14.dp)) {
+                                    Text(station.name, color = if (selected) colors.onPrimaryContainer else colors.onSurface, fontWeight = FontWeight.Bold, maxLines = 2)
+                                    Text(station.operatorName, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        "Rotaya yaklaşık ${formatDistanceKm(candidate.approximateDistanceFromRouteKm)} km · başlangıçtan yaklaşık ${formatDistanceKm(candidate.approximateProgressAlongRouteKm)} km",
+                                        color = colors.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                    val connectorFit = when {
+                                        !vehicleProfileConfigured -> "Araç profili ayarlı değil"
+                                        station.connectors.isEmpty() -> "Soket bilgisi bilinmiyor"
+                                        station.connectors.any { normalizeRouteConnector(it) == normalizeRouteConnector(vehicle.connector) } -> "${vehicle.connector} soketi eşleşiyor"
+                                        else -> "Araç soketiyle eşleşmiyor"
+                                    }
+                                    Text(
+                                        "$connectorFit · ${station.powerKw?.let { "${it.toInt()} kW" } ?: "Güç bilinmiyor"}",
+                                        color = colors.onSurfaceVariant,
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                    Text(
+                                        "${station.sourceLabel} · ${station.updatedAtLabel}",
+                                        color = colors.onSurfaceVariant,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 2,
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = {
+                                                selectedCorridorStopIdsText = if (selected) {
+                                                    (selectedCorridorStopIds - station.id).joinToString("\n")
+                                                } else {
+                                                    (selectedCorridorStopIds + station.id).joinToString("\n")
+                                                }
+                                            },
+                                            label = { Text(if (selected) "Durak taslağında" else "Durak olarak ekle") },
+                                        )
+                                        androidx.compose.material3.TextButton(onClick = { onOpenStationDetails(station) }) { Text("Detay") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    val selectedStops = allCorridorCandidates.filter { it.station.id in selectedCorridorStopIds }
+                    Text(
+                        "Seçili durak taslağı · ${selectedStops.size}",
+                        color = colors.onSurface,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        if (selectedStops.isEmpty()) "Adaylardan istediğini seç. Bu seçim mevcut rota taslağında tutulur; sağlayıcıya gönderilmez."
+                        else "Kaldırmak için durağa dokun. Liste, güzergâh üzerindeki yaklaşık sırayı izler.",
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (selectedStops.isNotEmpty()) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("route-selected-stop-draft"),
+                        ) {
+                            items(selectedStops, key = { it.station.id }, contentType = { "selected-route-stop" }) { stop ->
+                                FilterChip(
+                                    selected = true,
+                                    onClick = {
+                                        selectedCorridorStopIdsText = (selectedCorridorStopIds - stop.station.id).joinToString("\n")
+                                    },
+                                    label = { Text(stop.station.name, maxLines = 1) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         Spacer(Modifier.height(14.dp))
@@ -553,6 +718,8 @@ private val GeoCoordinateSaver = listSaver<GeoCoordinate?, Double>(
     save = { coordinate -> coordinate?.let { listOf(it.latitude, it.longitude) } ?: emptyList() },
     restore = { values -> if (values.size == 2) GeoCoordinate(values[0], values[1]) else null },
 )
+
+private fun normalizeRouteConnector(value: String): String = value.uppercase().replace("-", "").replace(" ", "")
 
 private fun routeFailureMessage(failure: RoutePlanningFailure): String = when (failure) {
     RoutePlanningFailure.InvalidInput -> "Başlangıç ve varış için farklı, en az iki karakterli yer adları gir."
