@@ -81,6 +81,8 @@ import com.ferdidrgn.voltavia.kmp.core.domain.stations.favoriteIdsToToggleForSta
 import com.ferdidrgn.voltavia.kmp.core.domain.stations.removeDuplicateMatchedFavoriteIds
 import com.ferdidrgn.voltavia.kmp.core.domain.geo.calculateDistanceKm
 import com.ferdidrgn.voltavia.kmp.feature.stations.domain.StationSortOrder
+import com.ferdidrgn.voltavia.kmp.feature.stations.domain.StationCoordinate
+import com.ferdidrgn.voltavia.kmp.feature.stations.domain.rankStationsByDistanceFromUser
 import com.ferdidrgn.voltavia.kmp.feature.stations.domain.discoverStations
 import com.ferdidrgn.voltavia.kmp.feature.stations.StationDiscoveryAction
 import com.ferdidrgn.voltavia.kmp.feature.stations.StationDiscoveryStateHolder
@@ -576,18 +578,10 @@ fun VoltaviaApp(
         var locatedStations by remember { mutableStateOf(emptyList<ChargingStation>()) }
         LaunchedEffect(discoveryCatalog, userLocation) {
             val stations = discoveryCatalog
-            val location = userLocation
+            val location = userLocation?.let { (latitude, longitude) -> StationCoordinate(latitude, longitude) }
             locatedStations = withContext(Dispatchers.Default) {
-                stations.map { station ->
-                    val distance = if (location == null) {
-                        station.distanceKm
-                    } else {
-                        val latitude = station.latitude
-                        val longitude = station.longitude
-                        if (latitude == null || longitude == null) null
-                        else calculateDistanceKm(location.first, location.second, latitude, longitude)
-                    }
-                    station.copy(distanceKm = distance)
+                rankStationsByDistanceFromUser(stations, location).map { proximity ->
+                    proximity.station.copy(distanceKm = proximity.straightLineDistanceKm)
                 }
             }
         }
@@ -880,7 +874,6 @@ fun VoltaviaApp(
                         isDemoCatalog = stationCatalog.isDemoData,
                         catalogSourceLabel = stationCatalog.sourceLabel,
                         catalogRefreshWarning = stationCatalog.refreshWarning,
-                        catalogRefreshRetryAfterEpochMillis = stationCatalog.refreshRetryAfterEpochMillis,
                         availabilityFilterEnabled = currentCatalogUiSummary?.hasKnownAvailability == true,
                         catalogLoading = stationCatalog.isLoading,
                         catalogLoadFailed = stationCatalog.loadFailed,
@@ -975,9 +968,12 @@ fun VoltaviaApp(
                         onUserLocationChanged = { latitude, longitude ->
                             userLocation = latitude to longitude
                             locationSearchVersion++
+                            discoveryStateHolder.dispatch(StationDiscoveryAction.SortSelected("Yakına göre"))
+                            scope.launchSafely(snackbarState) {
+                                settingsRepository.saveStationSort("Yakına göre")
+                            }
                         },
                         onOpenVehicle = openVehicleProfile,
-                        onOpenThemes = { selectedTab = AppTab.Profile },
                         isFullScreen = isMapFullScreen,
                         onFullScreenChange = { isMapFullScreen = it },
                         modifier = Modifier.padding(insets),

@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -56,10 +55,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -87,9 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ferdidrgn.voltavia.kmp.core.model.AvailabilityStatus
 import com.ferdidrgn.voltavia.kmp.core.model.ChargingStation
-import com.ferdidrgn.voltavia.kmp.core.model.countMapStationSources
 import com.ferdidrgn.voltavia.kmp.core.model.isMapStationMappable
-import com.ferdidrgn.voltavia.kmp.core.model.MapStationSourceCounts
 import com.ferdidrgn.voltavia.kmp.core.model.NearbyCommunityNotice
 import com.ferdidrgn.voltavia.kmp.core.model.NoticeTone
 import com.ferdidrgn.voltavia.kmp.core.designsystem.VoltaviaIcon
@@ -102,18 +97,16 @@ import com.ferdidrgn.voltavia.kmp.core.domain.route.DrivingRoutePlan
 import com.ferdidrgn.voltavia.kmp.core.domain.vehicle.estimateUsableRangeKm
 import com.ferdidrgn.voltavia.kmp.core.platform.PlatformStationMap
 import com.ferdidrgn.voltavia.kmp.core.platform.hasInteractiveMapBasemap
-import com.ferdidrgn.voltavia.kmp.core.platform.currentEpochMillis
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlin.math.roundToInt
 
 private data class MappableStationSummary(
     val sourceStations: List<ChargingStation>,
     val stations: List<ChargingStation>,
-    val sourceCounts: MapStationSourceCounts,
 )
 
 @Composable
@@ -128,7 +121,6 @@ fun MapHomeScreen(
     isDemoCatalog: Boolean,
     catalogSourceLabel: String,
     catalogRefreshWarning: String?,
-    catalogRefreshRetryAfterEpochMillis: Long? = null,
     availabilityFilterEnabled: Boolean,
     catalogLoading: Boolean,
     catalogLoadFailed: Boolean,
@@ -159,31 +151,13 @@ fun MapHomeScreen(
     onOpenStationDetail: (ChargingStation) -> Unit,
     onUserLocationChanged: (latitude: Double, longitude: Double) -> Unit,
     onOpenVehicle: () -> Unit,
-    onOpenThemes: () -> Unit,
     isFullScreen: Boolean,
     onFullScreenChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val catalogRefreshStatusLabel = when {
-        catalogSourceLabel.contains("önbellek", ignoreCase = true) -> "Önbellekteki katalog korunuyor"
-        catalogSourceLabel.contains("statik paket", ignoreCase = true) -> "Paket içi katalog gösteriliyor"
-        else -> "Önceki EPDK kataloğu korunuyor"
-    }
     val focusManager = LocalFocusManager.current
     val uriHandler = LocalUriHandler.current
-    var retryClockMillis by remember { mutableLongStateOf(currentEpochMillis()) }
-    LaunchedEffect(catalogRefreshRetryAfterEpochMillis) {
-        val retryAt = catalogRefreshRetryAfterEpochMillis ?: return@LaunchedEffect
-        retryClockMillis = currentEpochMillis()
-        while (retryClockMillis < retryAt) {
-            delay(1_000)
-            retryClockMillis = currentEpochMillis()
-        }
-    }
-    val retryWaitSeconds = catalogRefreshRetryAfterEpochMillis
-        ?.let { retryAt -> ((retryAt - retryClockMillis).coerceAtLeast(0L) + 999L) / 1_000L }
-        ?.toInt() ?: 0
     val clusterStationIds = remember { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(stations) {
         if (clusterStationIds.value.isNotEmpty()) clusterStationIds.value = emptyList()
@@ -203,7 +177,7 @@ fun MapHomeScreen(
         val source = stations
         mappableStationSummary = withContext(Dispatchers.Default) {
             val mapped = source.filter(::isMapStationMappable)
-            MappableStationSummary(source, mapped, countMapStationSources(mapped))
+            MappableStationSummary(source, mapped)
         }
     }
     val currentMappableStationSummary = mappableStationSummary?.takeIf { it.sourceStations === stations }
@@ -240,27 +214,8 @@ fun MapHomeScreen(
         selectedDistrict != null,
         selectedQuickFilter != "Tümü",
     ).count { it }
-    val mapRegionLabel = when {
-        selectedDistrict != null && selectedCity != null -> "$selectedDistrict, $selectedCity"
-        selectedCity != null -> "$selectedCity istasyonları"
-        else -> "Türkiye geneli"
-    }
-
     BoxWithConstraints(modifier.fillMaxSize().background(colors.background)) {
         val mapAvailableHeight = maxHeight
-        val fontScale = LocalDensity.current.fontScale
-        val mapControlsHeightFraction = when {
-            // The map remains the main canvas, but the rail must fit its
-            // heading, search field, filter chips, and scroll affordance.
-            fontScale >= 2.25f -> .41f
-            fontScale >= 1.75f -> .40f
-            fontScale >= 1.25f -> .39f
-            else -> .34f
-        }
-        val mapControlsMaxHeight = mapAvailableHeight * mapControlsHeightFraction
-        val compactDiscoveryHeader = maxWidth < 360.dp || fontScale >= 1.25f
-        val discoveryScrollState = rememberScrollState()
-        val discoveryScrollScope = rememberCoroutineScope()
         key(mapReloadKey) {
             PlatformStationMap(
                 modifier = Modifier.fillMaxSize().testTag("station-map-view").semantics {
@@ -268,7 +223,7 @@ fun MapHomeScreen(
                         append("Şarj istasyonları haritası. ")
                         append("Filtreyle eşleşen ${mappedStations.size} koordinatlı kayıt. ")
                         station?.let { append("Haritada seçili istasyon: ${it.name}. ") }
-                        append("Haritayı sürükleyerek gez, iki parmakla yakınlaştır. İstasyon seçimini yatay kart listesinden veya tüm listeden yapabilirsin.")
+                        append("Haritayı sürükleyerek gez, iki parmakla yakınlaştır. Pin veya alttaki yatay istasyon kartını seç; tüm listeyi aç.")
                     }
                     val selectedIndex = mappedStations.indexOfFirst { it.id == station?.id }
                     customActions = buildList {
@@ -301,440 +256,180 @@ fun MapHomeScreen(
             }
         }
 
-        if (!isFullScreen) Column(
-            Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .imePadding()
-                .padding(horizontal = 16.dp)
-                .padding(top = 8.dp, bottom = 12.dp),
-        ) {
-            val sourceCounts = currentMappableStationSummary?.sourceCounts ?: MapStationSourceCounts(0, 0, 0, 0)
+        if (!isFullScreen) {
             Column(
-                Modifier.fillMaxWidth().heightIn(max = mapControlsMaxHeight).testTag("map-discovery-controls"),
+                Modifier.fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .imePadding()
+                    .padding(horizontal = 12.dp)
+                    .padding(top = 8.dp, bottom = 8.dp),
             ) {
-            // Keep the primary map action in a fixed, immediately reachable
-            // rail. At large accessibility font scales the discovery content
-            // below can scroll without hiding or clipping station search.
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SearchSurface(
-                    query = query,
-                    onQueryChange = onQueryChange,
-                    onSubmit = { focusManager.clearFocus(); onSeeStations() },
-                    modifier = Modifier.weight(1f),
-                )
-                Surface(
-                    onClick = { showFilterSheet.value = true },
-                    color = if (activeFilterCount > 0) colors.primaryContainer else colors.surfaceVariant.copy(alpha = .82f),
-                    contentColor = if (activeFilterCount > 0) colors.onPrimaryContainer else colors.onSurface,
-                    shape = RoundedCornerShape(18.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline.copy(alpha = .28f)),
-                    modifier = Modifier.size(52.dp).testTag("map-filter-open")
-                        .semantics { contentDescription = "Gelişmiş istasyon filtrelerini aç, $activeFilterCount etkin filtre" },
+                // Keep only the two high-frequency discovery controls over the map.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        VoltaviaIcon(VoltaviaIconKind.Filter, colors.primary, size = 22.dp)
-                        if (activeFilterCount > 0) {
-                            Surface(color = colors.tertiary, shape = CircleShape, modifier = Modifier.align(Alignment.TopEnd).size(17.dp)) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(activeFilterCount.toString(), color = colors.onTertiary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                    SearchSurface(
+                        query = query,
+                        onQueryChange = onQueryChange,
+                        onSubmit = { focusManager.clearFocus(); onSeeStations() },
+                        modifier = Modifier.weight(1f),
+                    )
+                    Surface(
+                        onClick = { showFilterSheet.value = true },
+                        color = if (activeFilterCount > 0) colors.primaryContainer else colors.surface.copy(alpha = .96f),
+                        contentColor = colors.onSurface,
+                        shape = RoundedCornerShape(18.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline.copy(alpha = .35f)),
+                        tonalElevation = 2.dp,
+                        modifier = Modifier.size(52.dp).testTag("map-filter-open")
+                            .semantics { contentDescription = "İstasyon filtreleri, $activeFilterCount etkin filtre" },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            VoltaviaIcon(VoltaviaIconKind.Filter, colors.primary, size = 22.dp)
+                            if (activeFilterCount > 0) {
+                                Surface(color = colors.tertiary, shape = CircleShape,
+                                    modifier = Modifier.align(Alignment.TopEnd).size(17.dp)) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(activeFilterCount.toString(), color = colors.onTertiary,
+                                            style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-            Surface(
-                color = colors.surface.copy(alpha = .94f),
-                contentColor = colors.onSurface,
-                shape = RoundedCornerShape(28.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline.copy(alpha = .30f)),
-                tonalElevation = 1.dp,
-                modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(discoveryScrollState),
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth().testTag("map-quick-filters")
+                        .semantics { contentDescription = "Hızlı istasyon filtreleri, yatay kaydırılabilir" },
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 2.dp),
                 ) {
-                    val stationCountHeader: @Composable () -> Unit = {
-                        Column(
-                            Modifier.semantics {
-                                contentDescription = if (mapSummaryLoading) {
-                                    "Koordinatlı istasyon sayısı hesaplanıyor."
-                                } else {
-                                "Filtreyle eşleşen ${mappedStations.size} koordinatlı kayıt; EPDK ${sourceCounts.epdk}, OpenStreetMap ${sourceCounts.osm}, birleşik ${sourceCounts.combined}, diğer ${sourceCounts.other}. Katalog kaynağı: $catalogSourceLabel. Haritada görünen pin sayısı değildir."
-                                }
-                            },
-                        ) {
-                            Text("Şarj noktaları", color = colors.onSurface, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                if (mapSummaryLoading) "Konumlar hazırlanıyor · $mapRegionLabel"
-                                else "${mappedStations.size} nokta · $mapRegionLabel",
-                                color = colors.onSurfaceVariant,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                "Kaynak · $catalogSourceLabel",
-                                color = colors.onSurfaceVariant,
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (hasInteractiveMapBasemap && !baseMapReady) {
-                                Row(
-                                    modifier = Modifier.testTag("map-basemap-loading"),
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp)
-                                    Text(
-                                        "Harita hazırlanıyor · noktalar seçilebilir",
-                                        color = colors.onSurfaceVariant,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
+                    item(key = "filter-all") {
+                        QuickFilter("Tümü", selectedQuickFilter == "Tümü", onQuickFilter, value = "Tümü",
+                            modifier = Modifier.testTag("map-filter-all"))
                     }
-                    val vehicleSummary: @Composable () -> Unit = {
-                        Surface(
-                            onClick = onOpenVehicle,
-                            shape = RoundedCornerShape(18.dp),
-                            color = colors.surfaceVariant,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline.copy(alpha = .28f)),
-                            modifier = Modifier.heightIn(min = 48.dp).semantics {
-                                contentDescription = if (vehicleProfileConfigured) {
-                                    "Araç profili: ${vehicle.name}, kullanıcı ayarlı batarya ${vehicle.currentBatteryPercent} yüzde, tahmini menzil ${estimateUsableRangeKm(vehicle)} kilometre"
-                                } else "Araç profili ayarlanmadı. Örnek batarya ve menzil değeri gösterilmiyor. Araç ayarını aç."
-                            },
-                        ) {
-                            Column(Modifier.padding(horizontal = 11.dp, vertical = 5.dp), horizontalAlignment = Alignment.End) {
-                                if (vehicleProfileConfigured) {
-                                    Text("${vehicle.currentBatteryPercent}%", color = colors.primary, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                    Text("~${estimateUsableRangeKm(vehicle)} km", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-                                } else {
-                                    Text("Araç ekle", color = colors.primary, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                    Text("Menzil için ayarla", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                        }
+                    item(key = "filter-fast") {
+                        QuickFilter("Hızlı", selectedQuickFilter == "Hızlı şarj", onQuickFilter,
+                            value = "Hızlı", enabled = hasPowerData, modifier = Modifier.testTag("map-filter-fast"))
                     }
-                    val vehicleShortcut: @Composable () -> Unit = {
-                        Surface(
-                            onClick = onOpenVehicle,
-                            shape = CircleShape,
-                            color = colors.surfaceVariant,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline.copy(alpha = .55f)),
-                            modifier = Modifier.size(48.dp).semantics {
-                                contentDescription = if (vehicleProfileConfigured) {
-                                    "Araç profili: ${vehicle.name}, kullanıcı ayarlı batarya ${vehicle.currentBatteryPercent} yüzde, tahmini menzil ${estimateUsableRangeKm(vehicle)} kilometre"
-                                } else "Araç profili ayarlanmadı. Örnek batarya ve menzil değeri gösterilmiyor. Araç ayarını aç."
-                            },
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                VoltaviaIcon(VoltaviaIconKind.Car, colors.onSurface, size = 21.dp)
-                            }
-                        }
+                    item(key = "filter-favorites") {
+                        QuickFilter("Favoriler", selectedQuickFilter == "Favoriler", onQuickFilter,
+                            value = "Favoriler", modifier = Modifier.testTag("map-filter-favorites"))
                     }
-                    val headerActions: @Composable () -> Unit = {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            onClick = { onFullScreenChange(true) },
-                            shape = CircleShape,
-                            color = colors.surfaceVariant,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline.copy(alpha = .62f)),
-                            modifier = Modifier.size(48.dp).testTag("map-fullscreen-toggle")
-                                .semantics { contentDescription = "Haritayı tam ekran aç" },
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                VoltaviaIcon(VoltaviaIconKind.Fullscreen, colors.onSurface, size = 20.dp)
-                            }
-                        }
-                        if (hasInteractiveMapBasemap) {
-                            Surface(
-                                onClick = { mapReloadKey++ },
-                                shape = CircleShape,
-                                color = colors.surfaceVariant,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline.copy(alpha = .62f)),
-                                modifier = Modifier.size(48.dp).testTag("map-retry-button")
-                                    .semantics { contentDescription = "Harita altlığını yeniden yükle" },
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    VoltaviaIcon(VoltaviaIconKind.Refresh, colors.onSurface, size = 20.dp)
-                                }
-                            }
-                        }
-                        }
+                    item(key = "filter-compatible") {
+                        QuickFilter("Aracıma uygun", selectedQuickFilter == "Araç uyumlu", onQuickFilter,
+                            value = "Aracıma uygun", enabled = vehicleProfileConfigured && regionStations.any { it.connectors.isNotEmpty() },
+                            modifier = Modifier.testTag("map-filter-compatible"))
                     }
-                    if (compactDiscoveryHeader) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            stationCountHeader()
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                                vehicleShortcut()
-                                headerActions()
-                            }
-                        }
-                    } else {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(Modifier.weight(1f)) { stationCountHeader() }
-                            vehicleSummary()
-                            headerActions()
-                        }
-                    }
-
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth().testTag("map-quick-filters")
-                            .semantics { contentDescription = "Hızlı istasyon filtreleri, yatay kaydırılabilir" },
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                }
+                Spacer(Modifier.weight(1f))
+                if (!keyboardVisible) {
+                    Surface(
+                        color = colors.surface.copy(alpha = .96f),
+                        contentColor = colors.onSurface,
+                        shape = RoundedCornerShape(24.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline.copy(alpha = .3f)),
+                        tonalElevation = 3.dp,
+                        modifier = Modifier.fillMaxWidth().testTag("map-station-peek"),
                     ) {
-                        item(key = "filter-all") {
-                            QuickFilter("Tümü", selectedQuickFilter == "Tümü", onQuickFilter, value = "Tümü",
-                                modifier = Modifier.testTag("map-filter-all"))
-                        }
-                        item(key = "filter-fast") {
-                            QuickFilter("Hızlı", selectedQuickFilter == "Hızlı şarj", onQuickFilter, value = "Hızlı", enabled = hasPowerData,
-                                modifier = Modifier.testTag("map-filter-fast"))
-                        }
-                        item(key = "filter-available") {
-                            QuickFilter("Uygun", selectedQuickFilter == "Uygun", onQuickFilter, value = "Uygun", enabled = availabilityFilterEnabled,
-                                modifier = Modifier.testTag("map-filter-available"))
-                        }
-                        item(key = "filter-vehicle-compatible") {
-                            QuickFilter("Araç", selectedQuickFilter == "Araç uyumlu", onQuickFilter, value = "Aracıma uygun",
-                                enabled = vehicleProfileConfigured && regionStations.any { it.connectors.isNotEmpty() },
-                                modifier = Modifier.testTag("map-filter-compatible")
-                                    .semantics {
-                                        contentDescription = if (vehicleProfileConfigured) "Aracıma uygun istasyonlar filtresi"
-                                        else "Araç uyumluluk filtresi kapalı. Önce araç profilini ekle."
-                                    })
-                        }
-                        item(key = "filter-favorites") {
-                            QuickFilter("Favori", selectedQuickFilter == "Favoriler", onQuickFilter, value = "Favoriler",
-                                modifier = Modifier.testTag("map-filter-favorites")
-                                    .semantics { contentDescription = "Favoriler filtresi, $favoriteCount kayıt" })
-                        }
-                    }
-
-                    if (!vehicleProfileConfigured) {
-                        Surface(
-                            onClick = onOpenVehicle,
-                            color = colors.primaryContainer.copy(alpha = .92f),
-                            contentColor = colors.onPrimaryContainer,
-                            shape = RoundedCornerShape(15.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("map-configure-vehicle-prompt"),
-                        ) {
+                        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                             Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text("Aracını ekle, soket uyumunu doğru hesaplayalım", modifier = Modifier.weight(1f),
-                                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                                VoltaviaIcon(VoltaviaIconKind.ChevronRight, colors.onPrimaryContainer, size = 18.dp)
-                            }
-                        }
-                    }
-
-                    catalogRefreshWarning?.let { warning ->
-                        Surface(
-                            color = colors.errorContainer,
-                            contentColor = colors.onErrorContainer,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("map-catalog-refresh-warning")
-                                .semantics {
-                                    contentDescription = "EPDK çevrimiçi istasyon yenilemesi başarısız; $catalogRefreshStatusLabel. $warning"
-                                },
-                        ) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text("Yenileme başarısız · $catalogRefreshStatusLabel", modifier = Modifier.weight(1f),
-                                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis)
-                                OutlinedButton(
-                                    onClick = onRetryCatalog,
-                                    enabled = retryWaitSeconds == 0,
-                                    modifier = Modifier.heightIn(min = 40.dp),
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        if (mapSummaryLoading) "İstasyonlar hazırlanıyor" else "Yakınındaki istasyonlar",
+                                        color = colors.onSurface, style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        when {
+                                            mapSummaryLoading -> "Konumlu noktalar yükleniyor"
+                                            mappedStations.none { it.distanceKm != null } -> "Konum için haritadaki hedef simgesine dokun"
+                                            else -> "${mappedStations.size} nokta · kuş uçuşu mesafeye göre"
+                                        },
+                                        color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Surface(
+                                    onClick = { showMapAttribution = true },
+                                    color = colors.surfaceVariant, shape = CircleShape,
+                                    modifier = Modifier.size(40.dp).semantics {
+                                        contentDescription = "Harita kaynağı ve veri lisansı"
+                                    },
                                 ) {
-                                    Text(if (retryWaitSeconds > 0) "${retryWaitSeconds} sn" else "Yenile", maxLines = 1)
+                                    Box(contentAlignment = Alignment.Center) {
+                                        VoltaviaIcon(VoltaviaIconKind.MapPin, colors.primary, size = 18.dp)
+                                    }
+                                }
+                                FilledTonalButton(
+                                    onClick = onSeeStations,
+                                    modifier = Modifier.heightIn(min = 44.dp).testTag("map-open-station-list"),
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+                                ) { Text("Liste", maxLines = 1) }
+                            }
+                            when {
+                                catalogLoading -> Text("İstasyon kataloğu yükleniyor…", color = colors.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+                                catalogLoadFailed -> Row(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text("Katalog açılamadı", color = colors.error, style = MaterialTheme.typography.bodySmall)
+                                    TextButton(onClick = onRetryCatalog) { Text("Yeniden dene") }
+                                }
+                                nearbyLoading -> Text("Konum çevresindeki ek istasyonlar aranıyor…",
+                                    color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(top = 6.dp))
+                                nearbyNotice != null -> Text(
+                                    nearbyNotice.message,
+                                    color = when (nearbyNotice.tone) {
+                                        NoticeTone.Error -> colors.error
+                                        NoticeTone.Warning -> colors.tertiary
+                                        else -> colors.onSurfaceVariant
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(top = 6.dp),
+                                )
+                                mappedStations.isEmpty() -> Text(
+                                    if (stations.isEmpty()) "Bu filtrede nokta yok. Filtreleri gözden geçir." else "Koordinatı bulunan istasyon yok.",
+                                    color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(top = 6.dp),
+                                )
+                                else -> CompactMapStationCarousel(
+                                    stations = mappedStations,
+                                    selectedStationId = station?.id,
+                                    onStationSelected = onStationMarkerClick,
+                                    onOpenStationDetails = onOpenStationDetail,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                )
+                            }
+                            catalogRefreshWarning?.let {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text("Katalog yenilenemedi · kaynak eski olabilir",
+                                        color = colors.error, style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f))
+                                    TextButton(onClick = onRetryCatalog, modifier = Modifier.heightIn(min = 40.dp)) {
+                                        Text("Yenile")
+                                    }
                                 }
                             }
                         }
                     }
-
-                    if (nearbyLoading || nearbyNotice != null) {
-                        Text(
-                            if (nearbyLoading) "Yakındaki topluluk istasyonları aranıyor…" else nearbyNotice?.message.orEmpty(),
-                            color = when (nearbyNotice?.tone) {
-                                NoticeTone.Error -> colors.error
-                                NoticeTone.Warning -> colors.tertiary
-                                else -> colors.onSurfaceVariant
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
-            }
-            if (discoveryScrollState.maxValue > 0 && discoveryScrollState.value < discoveryScrollState.maxValue - 8) {
-                Surface(
-                    onClick = { discoveryScrollScope.launch { discoveryScrollState.animateScrollTo(discoveryScrollState.maxValue) } },
-                    color = colors.primaryContainer,
-                    contentColor = colors.onPrimaryContainer,
-                    shape = RoundedCornerShape(50),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline.copy(alpha = .24f)),
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
-                        .heightIn(min = 36.dp).testTag("map-discovery-scroll-hint")
-                        .semantics { contentDescription = "Daha fazla harita filtresi ve kaynak için aşağı kaydır" },
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Daha fazla filtre ve kaynak", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
-                        Text("Aşağı kaydır  ↓", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            }
-            }
-
-            Spacer(Modifier.weight(1f))
-            if (!keyboardVisible) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.Bottom) {
-                Surface(
-                    onClick = { showMapAttribution = true },
-                    color = colors.surface.copy(alpha = .94f),
-                    contentColor = colors.onSurface,
-                    shape = RoundedCornerShape(50),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline.copy(alpha = .28f)),
-                    modifier = Modifier.heightIn(min = 48.dp)
-                        .semantics { contentDescription = "Harita sağlayıcıları ve veri lisansını görüntüle" },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        VoltaviaIcon(VoltaviaIconKind.MapPin, colors.primary, size = 18.dp)
-                        Text("Harita kaynağı", color = colors.onSurface, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                    }
-                }
-                Surface(
-                    onClick = onOpenThemes,
-                    shape = CircleShape,
-                    color = colors.surface,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline.copy(alpha = .7f)),
-                    modifier = Modifier.size(48.dp).semantics { contentDescription = "Görünüm ayarlarını aç" },
-                ) { Box(contentAlignment = Alignment.Center) { VoltaviaIcon(VoltaviaIconKind.Sun, colors.onSurface, size = 20.dp) } }
-            }
-
-            Spacer(Modifier.height(6.dp))
-            if (catalogLoading) {
-                Surface(color = colors.surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-                        Text("EPDK istasyon kataloğu yükleniyor…", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            } else if (catalogLoadFailed) {
-                Surface(color = colors.surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("İstasyon kataloğu açılamadı", color = colors.onSurface, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(4.dp))
-                        Text("Paket içindeki istasyon verisi okunamadı.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                        OutlinedButton(onClick = onRetryCatalog, modifier = Modifier.heightIn(min = 48.dp)) { Text("Yeniden dene") }
-                    }
-                }
-            } else if (stations.isEmpty()) {
-                Surface(
-                    color = colors.surface,
-                    shape = RoundedCornerShape(16.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline.copy(alpha = .55f)),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "Bu filtrede istasyon yok",
-                                color = colors.onSurface, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                "Filtreyi değiştir veya tüm istasyonları listele.",
-                                color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        OutlinedButton(onClick = onSeeStations, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text("Liste", maxLines = 1)
-                        }
-                    }
-                }
-            } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                "İstasyonlar",
-                                color = colors.onSurface,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            val pageIndex = mappedStations.indexOfFirst { it.id == station?.id }.let { if (it < 0) 0 else it }
-                            Surface(
-                                color = colors.secondaryContainer,
-                                contentColor = colors.onSecondaryContainer,
-                                shape = RoundedCornerShape(50),
-                            ) {
-                                Text(
-                                    "${pageIndex + 1} / ${mappedStations.size}  ↔",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-                                )
-                            }
-                        }
-                        FilledTonalButton(
-                            onClick = onSeeStations,
-                            modifier = Modifier.heightIn(min = 44.dp).semantics {
-                                contentDescription = "Filtreli istasyon listesini aç. Haritada ${mappedStations.size} koordinatlı istasyon gösteriliyor."
-                            },
-                        ) {
-                            Text("Tüm liste", maxLines = 1)
-                        }
-                    }
-                    MapStationCarousel(
-                        stations = mappedStations,
-                        selectedStationId = station?.id,
-                        onStationSelected = onStationMarkerClick,
-                        onOpenStationDetails = onOpenStationDetail,
-                    )
-                }
-            }
             }
         }
 
@@ -873,8 +568,7 @@ fun MapHomeScreen(
                                     append(" İstasyon kaynağı: ").append(catalogSourceLabel)
                                     append(". Kaynak yayın zamanı bilinmiyor; uygunluk ve tarife canlı değildir.")
                                 }
-                                if (catalogRefreshWarning != null) append(" Çevrimiçi yenileme başarısız; ")
-                                    .append(catalogRefreshStatusLabel).append(".")
+                                if (catalogRefreshWarning != null) append(" Çevrimiçi katalog güncellemesi başarısız.")
                                 if (nearbyStationCount > 0) append(" Yakında ayrıca $nearbyStationCount topluluk noktası var.")
                             },
                         )
@@ -1383,6 +1077,103 @@ internal fun MapStationCarousel(
             )
         }
     }
+}
+
+@Composable
+private fun CompactMapStationCarousel(
+    stations: List<ChargingStation>,
+    selectedStationId: String?,
+    onStationSelected: (String) -> Unit,
+    onOpenStationDetails: (ChargingStation) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val state = rememberLazyListState()
+    LaunchedEffect(stations, selectedStationId) {
+        val selectedIndex = selectedStationId?.let { id -> stations.indexOfFirst { it.id == id } } ?: -1
+        if (selectedIndex >= 0) state.animateScrollToItem(selectedIndex)
+    }
+    LazyRow(
+        modifier = modifier.testTag("map-station-carousel"),
+        state = state,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 3.dp),
+    ) {
+        items(stations, key = { it.id }, contentType = { "compact-map-station" }) { candidate ->
+            val selected = candidate.id == selectedStationId
+            Card(
+                onClick = { onStationSelected(candidate.id) },
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (selected) colors.primaryContainer else colors.surface,
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = if (selected) 3.dp else 1.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    if (selected) 1.5.dp else 1.dp,
+                    if (selected) colors.primary.copy(alpha = .62f) else colors.outline.copy(alpha = .24f),
+                ),
+                modifier = Modifier.widthIn(min = 280.dp, max = 340.dp).fillParentMaxWidth(.92f)
+                    .heightIn(min = 112.dp).semantics(mergeDescendants = true) {
+                        this.selected = selected
+                        contentDescription = buildString {
+                            append(candidate.name)
+                            candidate.distanceKm?.let { append(" · yaklaşık ").append(formatMapDistance(it)).append(" kilometre, kuş uçuşu") }
+                            candidate.powerKw?.let { append(" · ").append(it.toInt()).append(" kilovat") }
+                            append(if (selected) " · haritada seçili" else " · haritada görmek için dokun")
+                        }
+                    },
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        color = if (selected) colors.primary else colors.secondaryContainer,
+                        contentColor = if (selected) colors.onPrimary else colors.onSecondaryContainer,
+                        shape = RoundedCornerShape(topStart = 15.dp, topEnd = 15.dp, bottomEnd = 15.dp, bottomStart = 5.dp),
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            VoltaviaIcon(
+                                VoltaviaIconKind.Bolt,
+                                tint = if (selected) colors.onPrimary else colors.onSecondaryContainer,
+                                size = 19.dp,
+                            )
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(candidate.name, color = colors.onSurface, style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(candidate.operatorName.ifBlank { candidate.address }, color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(candidate.powerKw?.let { "${it.toInt()} kW" } ?: "Güç bilinmiyor",
+                                color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            candidate.distanceKm?.let { distance ->
+                                Text("·", color = colors.onSurfaceVariant)
+                                Text("${formatMapDistance(distance)} km",
+                                    color = colors.primary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        VoltaviaIcon(VoltaviaIconKind.MapPin, colors.primary, size = 19.dp)
+                        TextButton(onClick = { onOpenStationDetails(candidate) },
+                            modifier = Modifier.heightIn(min = 40.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp)) {
+                            Text("Detay", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatMapDistance(distanceKm: Double): String = when {
+    distanceKm < 10 -> (distanceKm * 10).roundToInt().let { "${it / 10},${it % 10}" }
+    else -> distanceKm.toInt().toString()
 }
 
 @Composable
